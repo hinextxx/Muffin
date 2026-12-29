@@ -1,0 +1,58 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '17 20 * * *' # 04:17 in China
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'hinextxx/Muffin' && github.ref == 'refs/heads/personal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # No checkout or execution of upstream code in this write-enabled job.
+      - name: Fast-forward main and propose changes to personal
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          upstream=$(gh api repos/jstzwj/Muffin/branches/main --jq .commit.sha)
+          mirror=$(gh api "$repo/branches/main" --jq .commit.sha)
+          if [[ "$mirror" != "$upstream" ]]; then
+            status=$(gh api "$repo/compare/$mirror...jstzwj:main?per_page=1" --jq .status)
+            if [[ "$status" != ahead ]]; then
+              echo "::error::main contains local changes or upstream history changed. Check the mirror manually."
+              exit 1
+            fi
+            gh api --method POST "$repo/merge-upstream" -f branch=main
+            mirror=$(gh api "$repo/branches/main" --jq .commit.sha)
+            [[ "$mirror" == "$upstream" ]] || { echo "::error::Upstream moved during sync. Retry."; exit 1; }
+          fi
+
+          # Also recover if a prior run updated main but could not open the PR.
+          count=$(gh api "$repo/compare/personal...main?per_page=1" --jq .ahead_by)
+          if [[ "$count" == 0 ]]; then
+            echo "Already up to date with upstream at $mirror." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          pr=$(gh api "$repo/pulls?state=open&base=personal&head=hinextxx:main" --jq '.[0].html_url // empty')
+          if [[ -z "$pr" ]]; then
+            pr=$(gh api --method POST "$repo/pulls" -f base=personal -f head=main \
+              -f title='Sync upstream main into personal' \
+              -f body='Review the upstream changes and checks before merging. Use a merge commit to preserve upstream ancestry. Keep the main branch after merging.' \
+              --jq .html_url)
+          fi
+          echo "Review $count upstream commits in $pr" >> "$GITHUB_STEP_SUMMARY"

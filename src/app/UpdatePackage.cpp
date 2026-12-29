@@ -84,17 +84,11 @@ QByteArray muffin::UpdatePackage::trustedPublicKey() {
   return QByteArray::fromHex(MUFFIN_UPDATE_PUBLIC_KEY_HEX);
 }
 
-QUrl muffin::UpdatePackage::githubFallbackUrl(const QUrl& url) {
-  const QString prefix = QStringLiteral("/jstzwj/Muffin/-/releases/download/");
-  if (!url.path().startsWith(prefix) || !releaseUrl(url, QStringLiteral("cnb.cool"), url.path()))
-    return {};
-  return QUrl(QStringLiteral("https://github.com/jstzwj/Muffin/releases/download/") + url.path().mid(prefix.size()));
-}
-
 std::optional<muffin::UpdateRelease> muffin::UpdatePackage::release(const QJsonObject& json,
                                                                     const QString& architecture, UpdateTarget target) {
   const QString tag = json.value(QStringLiteral("tag_name")).toString();
-  const QString version = tag.startsWith(u'v') ? tag.mid(1) : QString();
+  const QString prefixTag = QStringLiteral("personal-v");
+  const QString version = tag.startsWith(prefixTag) ? tag.mid(prefixTag.size()) : QString();
   if (!validVersion(version) || json.value(QStringLiteral("draft")).toBool() ||
       json.value(QStringLiteral("prerelease")).toBool() ||
       (architecture != QStringLiteral("x64") && architecture != QStringLiteral("arm64")))
@@ -102,10 +96,8 @@ std::optional<muffin::UpdateRelease> muffin::UpdatePackage::release(const QJsonO
   UpdateRelease result;
   result.version = version;
   result.page = QUrl(json.value(QStringLiteral("html_url")).toString());
-  const bool cnb = result.page.host() == QStringLiteral("cnb.cool");
-  const QString host = cnb ? QStringLiteral("cnb.cool") : QStringLiteral("github.com");
-  const QString repository =
-      cnb ? QStringLiteral("/jstzwj/Muffin/-/releases/") : QStringLiteral("/jstzwj/Muffin/releases/");
+  const QString host = QStringLiteral("github.com");
+  const QString repository = QStringLiteral("/hinextxx/Muffin/releases/");
   const auto assets = json.value(QStringLiteral("assets")).toArray();
   if (!releaseUrl(result.page, host, repository + QStringLiteral("tag/") + tag) || assets.isEmpty())
     return std::nullopt;

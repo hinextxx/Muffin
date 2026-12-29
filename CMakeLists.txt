@@ -7,10 +7,8 @@ if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET
   set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 endif()
 
-# The released version is defined in one place: the newest "## [x.y.z] - date" heading of
-# CHANGELOG.md. Reading it here keeps the project version (so `Muffin --version` and the
-# installers built from a plain checkout) from drifting behind the tags; the release
-# workflow refuses a tag that has no such heading.
+# Preserve the upstream version for project metadata. The installed version
+# is selected from personal-version.txt below.
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/CHANGELOG.md" muffin_changelog_headings
      REGEX "^## \\[[0-9]+\\.[0-9]+\\.[0-9]+\\] - ")
 if(NOT DEFINED muffin_changelog_headings)
@@ -1501,13 +1499,13 @@ add_library(MuffinUi ${MUFFIN_LIB_TYPE}
   src/app/UpdatePackage.h
 )
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/update-public-key.txt")
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/update-public-key.txt" MUFFIN_UPDATE_PUBLIC_KEY_HEX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/personal-update-public-key.txt")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/personal-update-public-key.txt" MUFFIN_UPDATE_PUBLIC_KEY_HEX)
 string(STRIP "${MUFFIN_UPDATE_PUBLIC_KEY_HEX}" MUFFIN_UPDATE_PUBLIC_KEY_HEX)
 string(LENGTH "${MUFFIN_UPDATE_PUBLIC_KEY_HEX}" MUFFIN_UPDATE_PUBLIC_KEY_LENGTH)
 if(NOT MUFFIN_UPDATE_PUBLIC_KEY_LENGTH EQUAL 144 OR
    NOT MUFFIN_UPDATE_PUBLIC_KEY_HEX MATCHES "^4543533120000000[0-9a-f]+$")
-  message(FATAL_ERROR "resources/update-public-key.txt must contain a 72-byte ECDSA P-256 public key blob in lowercase hex")
+  message(FATAL_ERROR "resources/personal-update-public-key.txt must contain a 72-byte ECDSA P-256 public key blob in lowercase hex")
 endif()
 configure_file(cmake/UpdateTrust.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/UpdateTrust.h" @ONLY)
 target_include_directories(MuffinUi PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

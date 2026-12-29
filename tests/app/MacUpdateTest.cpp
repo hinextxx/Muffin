@@ -15,19 +15,20 @@ using namespace muffin;
 void signedCatalog() {
   const QString stem = QStringLiteral("Muffin-v9.8.7-macos-arm64");
   const auto asset = [&](const QString& suffix) {
-    return QJsonObject{
-        {"name", stem + suffix},
-        {"size", 1024},
-        {"browser_download_url", "https://cnb.cool/jstzwj/Muffin/-/releases/download/v9.8.7/" + stem + suffix}};
+    return QJsonObject{{"name", stem + suffix},
+                       {"size", 1024},
+                       {"browser_download_url",
+                        "https://github.com/hinextxx/Muffin/releases/download/personal-v9.8.7/" + stem + suffix}};
   };
-  QJsonObject json{{"tag_name", "v9.8.7"},
-                   {"html_url", "https://cnb.cool/jstzwj/Muffin/-/releases/tag/v9.8.7"},
+  QJsonObject json{{"tag_name", "personal-v9.8.7"},
+                   {"html_url", "https://github.com/hinextxx/Muffin/releases/tag/personal-v9.8.7"},
                    {"assets", QJsonArray{asset(".tar.gz"), asset(".update.json")}}};
   const auto release = UpdatePackage::release(json, "arm64", UpdateTarget::MacOS);
-  require(release && release->target == UpdateTarget::MacOS && release->size == 1024 &&
-              UpdatePackage::githubFallbackUrl(release->installer).toString() ==
-                  "https://github.com/jstzwj/Muffin/releases/download/v9.8.7/Muffin-v9.8.7-macos-arm64.tar.gz",
-          "the Mac archive and signature use the official version and mirror");
+  require(
+      release && release->target == UpdateTarget::MacOS && release->size == 1024 &&
+          release->installer.toString() ==
+              "https://github.com/hinextxx/Muffin/releases/download/personal-v9.8.7/Muffin-v9.8.7-macos-arm64.tar.gz",
+      "the Mac archive and signature use the personal tag and repository");
   require(!UpdatePackage::release(json, "arm64", UpdateTarget::Windows), "Windows never selects the Mac package");
   const auto intel = UpdatePackage::release(json, "x64", UpdateTarget::MacOS);
   require(intel && intel->target == UpdateTarget::ReleasePage && intel->installer.isEmpty(),

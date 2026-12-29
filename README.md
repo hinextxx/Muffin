@@ -14,13 +14,15 @@ Muffin is a block-level WYSIWYG Markdown editor built from the ground up in C++ 
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2ea44f)
 ![UI Languages](https://img.shields.io/badge/UI_languages-15-blueviolet)
-[![Releases](https://img.shields.io/badge/releases-GitHub-181717?logo=github)](https://github.com/jstzwj/Muffin/releases)
+[![Releases](https://img.shields.io/badge/releases-GitHub-181717?logo=github)](https://github.com/hinextxx/Muffin/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 <sup>Translations:</sup>
 <a href="README.zh.md">中文</a>
 
 </div>
+
+> **Muffin Personal** is an independent fork of [jstzwj/Muffin](https://github.com/jstzwj/Muffin). Get preview packages from [Personal builds](https://github.com/hinextxx/Muffin/actions/workflows/release.yml). In-app updates use this fork’s [releases](https://github.com/hinextxx/Muffin/releases) and signing key. [Maintenance guide (中文)](docs/personal.zh.md)
 
 ## Why Muffin
 
@@ -144,9 +146,9 @@ The curve measures the time from opening the Markdown file until the first viewp
 
 |         | Windows | macOS | Linux |
 |:--------|:-------:|:-----:|:-----:|
-| Install | [MSI](https://github.com/jstzwj/Muffin/releases) | [DMG](https://github.com/jstzwj/Muffin/releases) | [Build from source](#development) |
+| Install | [MSI](https://github.com/hinextxx/Muffin/releases) | [DMG](https://github.com/hinextxx/Muffin/releases) | [tar.gz](https://github.com/hinextxx/Muffin/releases) |
 
-Windows releases also include a complete `.7z` portable package. Extract it and run `Muffin.exe`; fonts, dictionaries, and language support are bundled for offline use.
+Windows releases also include a complete `.zip` portable package. Extract it and run `Muffin.exe`; fonts, dictionaries, and language support are bundled for offline use.
 
 macOS ARM64 builds target macOS 13.0 and newer. See the [deployment compatibility notes](docs/macos-deployment.zh.md) for the v0.7.13 packaging issue and build checks.
 

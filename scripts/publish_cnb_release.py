@@ -74,14 +74,9 @@ def update_metadata(installer, tag, arch):
             "size": installer.stat().st_size, "sha256": sha256(installer)}
 
 
-def sign_macos_package(files, tag, public_key_path):
-    from cryptography.hazmat.primitives import hashes
+def signing_key(public_key_path):
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    stem = f"Muffin-{tag}-macos-arm64"
-    archive = files.get(stem + ".tar.gz")
-    if not archive:
-        raise PublishError("Missing macOS arm64 archive")
     # The existing Actions secret is a CNG P-256 private blob: header, X, Y, D.
     blob = base64.b64decode(os.environ.get("MUFFIN_UPDATE_SIGNING_KEY", ""), validate=True)
     if len(blob) != 104 or blob[:8] != bytes.fromhex("4543533220000000"):
@@ -89,13 +84,30 @@ def sign_macos_package(files, tag, public_key_path):
     key = ec.derive_private_key(int.from_bytes(blob[72:], "big"), ec.SECP256R1())
     if key.public_key() != update_public_key(public_key_path):
         raise PublishError("Signing key does not match the embedded update public key")
-    payload = json.dumps(update_metadata(archive, tag, "arm64"), separators=(",", ":")).encode()
-    # Security.framework accepts X9.62 DER signatures on all supported macOS versions.
+    return key
+
+
+def sign_package(files, stem, suffix, tag, arch, key):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+    package = files.get(stem + suffix)
+    if not package:
+        raise PublishError(f"Missing update package: {stem}{suffix}")
+    payload = json.dumps(update_metadata(package, tag, arch), separators=(",", ":")).encode()
     signature = key.sign(payload, ec.ECDSA(hashes.SHA256(), deterministic_signing=True))
-    manifest = archive.with_name(stem + ".update.json")
+    # Security.framework uses DER. Windows CNG requires fixed-width r || s.
+    if suffix == ".exe":
+        r, s = utils.decode_dss_signature(signature)
+        signature = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+    manifest = package.with_name(stem + ".update.json")
     envelope = {"payload": base64.b64encode(payload).decode(), "signature": base64.b64encode(signature).decode()}
     manifest.write_text(json.dumps(envelope, separators=(",", ":")), encoding="utf-8")
     files[manifest.name] = manifest
+
+
+def sign_macos_package(files, tag, public_key_path):
+    sign_package(files, f"Muffin-{tag}-macos-arm64", ".tar.gz", tag, "arm64", signing_key(public_key_path))
 
 
 def verify_packages(files, tag, public_key_path):
@@ -130,7 +142,10 @@ def verify_packages(files, tag, public_key_path):
 
 
 def catalog(files, tag, source):
-    base = WEB if source == "cnb" else GITHUB
+    return release_catalog(files, tag, WEB if source == "cnb" else GITHUB)
+
+
+def release_catalog(files, tag, base):
     return {"schema": 1, "tag_name": tag, "html_url": f"{base}/tag/{tag}", "draft": False, "prerelease": False,
             "assets": [{"name": name, "size": path.stat().st_size,
                         "browser_download_url": f"{base}/download/{tag}/{urllib.parse.quote(name)}"}

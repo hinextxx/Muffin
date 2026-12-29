@@ -37,14 +37,16 @@ void waitUntil(const std::function<bool()>& condition) {
 QJsonObject releaseJson() {
   const QString name = QStringLiteral("Muffin-Setup-9.8.7-windows-x64");
   const auto asset = [&](const QString& suffix) {
-    return QJsonObject{{QStringLiteral("name"), name + suffix},
-                       {QStringLiteral("size"), 1024},
-                       {QStringLiteral("browser_download_url"),
-                        QStringLiteral("https://github.com/jstzwj/Muffin/releases/download/v9.8.7/") + name + suffix}};
+    return QJsonObject{
+        {QStringLiteral("name"), name + suffix},
+        {QStringLiteral("size"), 1024},
+        {QStringLiteral("browser_download_url"),
+         QStringLiteral("https://github.com/hinextxx/Muffin/releases/download/personal-v9.8.7/") + name + suffix}};
   };
-  return {{QStringLiteral("tag_name"), QStringLiteral("v9.8.7")},
-          {QStringLiteral("html_url"), QStringLiteral("https://github.com/jstzwj/Muffin/releases/tag/v9.8.7")},
-          {QStringLiteral("assets"), QJsonArray{asset(QStringLiteral(".exe")), asset(QStringLiteral(".update.json"))}}};
+  return {
+      {QStringLiteral("tag_name"), QStringLiteral("personal-v9.8.7")},
+      {QStringLiteral("html_url"), QStringLiteral("https://github.com/hinextxx/Muffin/releases/tag/personal-v9.8.7")},
+      {QStringLiteral("assets"), QJsonArray{asset(QStringLiteral(".exe")), asset(QStringLiteral(".update.json"))}}};
 }
 
 void assetSelection() {
@@ -57,33 +59,29 @@ void assetSelection() {
   duplicate.append(duplicate.first());
   json.insert(QStringLiteral("assets"), duplicate);
   require(!muffin::UpdatePackage::release(json, QStringLiteral("x64")), "ambiguous update assets rejected");
-  for (const auto& bad : {QStringLiteral("v9.8.7-beta"), QStringLiteral("v9.8.7junk"), QStringLiteral("v09.8.7")}) {
+  for (const auto& bad : {QStringLiteral("personal-v9.8.7-beta"), QStringLiteral("personal-v9.8.7junk"),
+                          QStringLiteral("personal-v09.8.7"), QStringLiteral("v9.8.7")}) {
     json = releaseJson();
     json.insert(QStringLiteral("tag_name"), bad);
     require(!muffin::UpdatePackage::release(json, QStringLiteral("x64")), "nonstable and malformed versions rejected");
   }
   json = releaseJson();
-  json.insert(QStringLiteral("html_url"), QStringLiteral("https://github.com/attacker/Muffin/releases/tag/v9.8.7"));
+  json.insert(QStringLiteral("html_url"),
+              QStringLiteral("https://github.com/attacker/Muffin/releases/tag/personal-v9.8.7"));
   require(!muffin::UpdatePackage::release(json, QStringLiteral("x64")),
-          "release must belong to the official repository");
-  const auto cnb = QJsonDocument::fromJson(QJsonDocument(releaseJson())
-                                               .toJson()
-                                               .replace("https://github.com/jstzwj/Muffin/releases/",
-                                                        "https://cnb.cool/jstzwj/Muffin/-/releases/"))
-                       .object();
-  const auto selected = muffin::UpdatePackage::release(cnb, QStringLiteral("x64"));
-  require(selected && selected->installer.host() == "cnb.cool" &&
-              muffin::UpdatePackage::githubFallbackUrl(selected->installer) ==
-                  muffin::UpdatePackage::release(releaseJson(), QStringLiteral("x64"))->installer,
-          "CNB versioned assets map to the same official GitHub binary fallback");
-  auto foreign = cnb;
+          "release must belong to the personal repository");
+  const auto upstream =
+      QJsonDocument::fromJson(QJsonDocument(releaseJson()).toJson().replace("hinextxx/Muffin", "jstzwj/Muffin"))
+          .object();
+  require(!muffin::UpdatePackage::release(upstream, "x64"), "upstream cannot supply a personal release");
+  auto foreign = releaseJson();
   auto assets = foreign.value("assets").toArray();
   auto asset = assets[0].toObject();
   asset.insert("browser_download_url",
-               "https://cnb.cool/attacker/Muffin/-/releases/download/v9.8.7/Muffin-Setup-9.8.7-windows-x64.exe");
+               "https://github.com/jstzwj/Muffin/releases/download/personal-v9.8.7/Muffin-Setup-9.8.7-windows-x64.exe");
   assets[0] = asset;
   foreign.insert("assets", assets);
-  require(!muffin::UpdatePackage::release(foreign, "x64"), "foreign CNB repositories cannot supply update packages");
+  require(!muffin::UpdatePackage::release(foreign, "x64"), "other repositories cannot supply update packages");
 }
 
 #ifdef Q_OS_WIN
@@ -198,7 +196,7 @@ struct UpdateCheckerTestAccess {
       waitUntil([&] { return !checker.checking_; });
       require(available == 1 && failed == 0 && primary.requests == 1 && fallback.requests == 1 &&
                   checker.latestPackage_,
-              "403 on CNB falls back without leaking a raw network error to the user");
+              "403 on a catalog source falls back without leaking a raw network error to the user");
       require(!fallback.lastRequest.contains("Authorization:"),
               "public update discovery never sends a publication token");
     }

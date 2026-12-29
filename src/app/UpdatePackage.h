@@ -27,7 +27,6 @@ struct UpdatePackage {
   QByteArray sha256;
 
   static QString architectureName();
-  static QUrl githubFallbackUrl(const QUrl& url);
   static std::optional<UpdateRelease> release(const QJsonObject& json, const QString& architecture,
                                               UpdateTarget target = UpdateTarget::Windows);
   // Verify the exact signed bytes before interpreting any installation metadata.

@@ -14,13 +14,15 @@ Muffin 由 C++ 与 Qt 6 打造。它把你的 Markdown 渲染成一张可以直�
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2ea44f)
 ![UI Languages](https://img.shields.io/badge/UI_languages-15-blueviolet)
-[![Releases](https://img.shields.io/badge/releases-GitHub-181717?logo=github)](https://github.com/jstzwj/Muffin/releases)
+[![Releases](https://img.shields.io/badge/releases-GitHub-181717?logo=github)](https://github.com/hinextxx/Muffin/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 <sup>其他语言：</sup>
 <a href="README.md">English</a>
 
 </div>
+
+> **Muffin 个人版** 基于 [jstzwj/Muffin](https://github.com/jstzwj/Muffin) 独立维护。预览包见 [Personal builds](https://github.com/hinextxx/Muffin/actions/workflows/release.yml)，应用内更新仅使用本仓库的[正式发布](https://github.com/hinextxx/Muffin/releases)和独立签名密钥。[构建、同步和发布说明](docs/personal.zh.md)
 
 ## 为什么选择 Muffin
 
@@ -144,9 +146,9 @@ xychart-beta
 
 |         | Windows | macOS | Linux |
 |:--------|:-------:|:-----:|:-----:|
-| 安装包 | [MSI](https://github.com/jstzwj/Muffin/releases) | [DMG](https://github.com/jstzwj/Muffin/releases) | [从源码构建](#开发) |
+| 安装包 | [MSI](https://github.com/hinextxx/Muffin/releases) | [DMG](https://github.com/hinextxx/Muffin/releases) | [tar.gz](https://github.com/hinextxx/Muffin/releases) |
 
-Windows 发布同时提供完整的 `.7z` 便携包，解压后运行 `Muffin.exe` 即可。字体、拼写字典和语言支持均随包提供，可离线使用。
+Windows 发布同时提供完整的 `.zip` 便携包，解压后运行 `Muffin.exe` 即可。字体、拼写字典和语言支持均随包提供，可离线使用。
 
 ## 开发
 

@@ -18,8 +18,7 @@ constexpr qsizetype kCatalogLimit = 128 * 1024;
 
 muffin::UpdateChecker::UpdateChecker(QObject* parent)
     : QObject(parent),
-      sources_{QUrl(QStringLiteral("https://cnb.cool/jstzwj/Muffin/-/releases/download/updates/muffin-update.json")),
-               QUrl(QStringLiteral("https://github.com/jstzwj/Muffin/releases/latest/download/muffin-update.json"))} {
+      sources_{QUrl(QStringLiteral("https://github.com/hinextxx/Muffin/releases/latest/download/muffin-update.json"))} {
 }
 
 muffin::UpdateChecker& muffin::UpdateChecker::instance() {

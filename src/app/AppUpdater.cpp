@@ -290,8 +290,7 @@ void muffin::AppUpdater::refresh() {
   cancel_->setText(downloading ? tr("Cancel Download") : tr("Later"));
 }
 
-void muffin::AppUpdater::get(const QUrl& url, qint64 limit, const std::function<void(const QByteArray&)>& completed,
-                             bool allowFallback) {
+void muffin::AppUpdater::get(const QUrl& url, qint64 limit, const std::function<void(const QByteArray&)>& completed) {
   QNetworkRequest request(url);
   request.setHeader(QNetworkRequest::UserAgentHeader,
                     QStringLiteral("Muffin/%1").arg(QCoreApplication::applicationVersion()));
@@ -305,8 +304,7 @@ void muffin::AppUpdater::get(const QUrl& url, qint64 limit, const std::function<
     if (reply_ != reply)
       return;
     if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
-      // Error pages are not package bytes. The finished handler can still try
-      // the other mirror even if a proxy returns a large HTML response.
+      // Never append a proxy or server error page to the package.
       reply->readAll();
       return;
     }
@@ -328,25 +326,12 @@ void muffin::AppUpdater::get(const QUrl& url, qint64 limit, const std::function<
     }
   };
   connect(reply, &QNetworkReply::readyRead, this, consume);
-  connect(reply, &QNetworkReply::finished, this, [this, reply, buffer, completed, consume, url, limit, allowFallback] {
+  connect(reply, &QNetworkReply::finished, this, [this, reply, buffer, completed, consume] {
     reply->deleteLater();
     if (reply_ != reply)
       return;
     if (reply->error() != QNetworkReply::NoError ||
         reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
-      const auto fallback = UpdatePackage::githubFallbackUrl(url);
-      if (allowFallback && !fallback.isEmpty()) {
-        // A different mirror starts from byte zero. Keep the original signed
-        // size/hash contract, and never concatenate bytes from two origins.
-        if (file_ && (!file_->resize(0) || !file_->seek(0))) {
-          fail(tr("The update download could not be saved or exceeded its expected size."));
-          return;
-        }
-        written_ = 0;
-        hash_.reset();
-        get(fallback, limit, completed, false);
-        return;
-      }
       fail(tr("Could not download the update: %1").arg(reply->errorString()));
       return;
     }

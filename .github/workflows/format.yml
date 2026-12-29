@@ -3,7 +3,7 @@ name: Code format
 on:
   push:
     branches:
-      - main
+      - personal
   pull_request:
 
 permissions:

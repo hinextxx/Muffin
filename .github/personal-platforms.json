@@ -1,0 +1,46 @@
+[
+  {
+    "name": "Windows x64",
+    "runner": "windows-latest",
+    "artifact-suffix": "windows-x64",
+    "conan-arch": "x86_64",
+    "configure-preset": "conan-default",
+    "conan-cppstd": 20,
+    "cmake-args": "-DMUFFIN_MSI_ARCH=x64",
+    "test-command": "ctest --preset conan-release --verbose"
+  },
+  {
+    "name": "Windows ARM64",
+    "runner": "windows-11-arm",
+    "conan-profile": "profiles/windows-arm64",
+    "artifact-suffix": "windows-arm64",
+    "conan-arch": "armv8",
+    "configure-preset": "conan-default",
+    "conan-cppstd": 20,
+    "cmake-args": "-DMUFFIN_MSI_ARCH=arm64",
+    "test-command": "ctest --preset conan-release --verbose"
+  },
+  {
+    "name": "macOS ARM64",
+    "runner": "macos-latest",
+    "conan-profile": "profiles/macos",
+    "cache-platform": "macOS-target-13.0",
+    "artifact-suffix": "macos-arm64",
+    "conan-arch": "armv8",
+    "configure-preset": "conan-release",
+    "conan-cppstd": 20,
+    "cmake-args": "",
+    "test-command": "ctest --preset conan-release --verbose"
+  },
+  {
+    "name": "Linux x64",
+    "runner": "ubuntu-24.04",
+    "cache-platform": "Linux-ubuntu-24.04",
+    "artifact-suffix": "linux-x64",
+    "conan-arch": "x86_64",
+    "configure-preset": "conan-release",
+    "conan-cppstd": "gnu20",
+    "cmake-args": "",
+    "test-command": "xvfb-run ctest --preset conan-release --verbose"
+  }
+]

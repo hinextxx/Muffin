@@ -51,7 +51,12 @@ if(MUFFIN_LIB_TYPE STREQUAL "SHARED")
 endif()
 
 set(MUFFIN_VERSION_OVERRIDE "" CACHE STRING "Override Muffin application version")
-set(MUFFIN_EFFECTIVE_VERSION "${PROJECT_VERSION}")
+# Keep fork builds independent of upstream release headings.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/personal-version.txt")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/personal-version.txt" MUFFIN_EFFECTIVE_VERSION LIMIT_COUNT 1)
+if(NOT MUFFIN_EFFECTIVE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+  message(FATAL_ERROR "Invalid personal-version.txt")
+endif()
 if(MUFFIN_VERSION_OVERRIDE)
   if(NOT MUFFIN_VERSION_OVERRIDE MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     message(FATAL_ERROR "MUFFIN_VERSION_OVERRIDE must use x.y.z format")

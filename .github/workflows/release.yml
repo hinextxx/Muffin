@@ -1,143 +1,54 @@
-name: Release
+name: Personal builds
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [personal]
   workflow_dispatch:
     inputs:
-      tag:
-        description: Existing vX.Y.Z tag to rebuild and publish
-        required: true
-        type: string
+      platform:
+        description: Platform to build and test
+        type: choice
+        default: all
+        options: [all, windows-x64, windows-arm64, macos-arm64, linux-x64]
 
 permissions:
   contents: read
 
+concurrency:
+  group: personal-${{ github.ref }}-${{ inputs.platform || 'all' }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
 jobs:
+  plan:
+    if: github.repository == 'hinextxx/Muffin'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          PLATFORM: ${{ inputs.platform || 'all' }}
+        run: python3 scripts/personal_build.py >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows x64
-            runner: windows-latest
-            artifact-suffix: windows-x64
-            conan-arch: x86_64
-            configure-preset: conan-default
-            conan-cppstd: 20
-            cmake-args: '-DMUFFIN_MSI_ARCH=x64'
-            test-command: ctest --preset conan-release --verbose
-          - name: Windows ARM64
-            runner: windows-11-arm
-            conan-profile: profiles/windows-arm64
-            artifact-suffix: windows-arm64
-            conan-arch: armv8
-            configure-preset: conan-default
-            conan-cppstd: 20
-            cmake-args: '-DMUFFIN_MSI_ARCH=arm64'
-            test-command: ctest --preset conan-release --verbose
-          - name: macOS ARM64
-            runner: macos-latest
-            conan-profile: profiles/macos
-            cache-platform: macOS-target-13.0
-            artifact-suffix: macos-arm64
-            conan-arch: armv8
-            configure-preset: conan-release
-            conan-cppstd: 20
-            cmake-args: ''
-            test-command: ctest --preset conan-release --verbose
-          - name: Linux x64
-            # Match the validated CI/ASan compiler and libm baseline.
-            runner: ubuntu-24.04
-            cache-platform: Linux-ubuntu-24.04
-            artifact-suffix: linux-x64
-            conan-arch: x86_64
-            configure-preset: conan-release
-            conan-cppstd: gnu20
-            cmake-args: ''
-            test-command: xvfb-run ctest --preset conan-release --verbose
-
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      MUFFIN_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+      MUFFIN_RELEASE_TAG: v${{ needs.plan.outputs.version }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
-
-      - name: Validate release tag
-        shell: bash
-        env:
-          REQUESTED_RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          tag="$REQUESTED_RELEASE_TAG"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release tags must use vX.X.X format, got: $tag" >&2
-            exit 1
-          fi
-          echo "MUFFIN_RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          echo "MUFFIN_RELEASE_VERSION=${tag#v}" >> "$GITHUB_ENV"
-          # Tags whose CMake reads the version from CHANGELOG.md must carry the matching heading,
-          # or they would ship as a version the notes do not describe. Historical tags keep their
-          # literal version and are rebuilt as before.
-          version="${tag#v}"
-          if grep -q MUFFIN_CHANGELOG_VERSION CMakeLists.txt &&
-             ! grep -q "^## \[$version\] - " CHANGELOG.md; then
-            echo "CHANGELOG.md has no \"## [$version] - <date>\" section for $tag" >&2
-            exit 1
-          fi
-
-      # A manual rebuild keeps the editor at the immutable tag and takes
-      # packaging and test repairs from the selected workflow revision.
-      - name: Check out release tooling
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: .release-tooling
-          sparse-checkout: |
-            conan.lock
-            cmake/BuildDMG.cmake
-            cmake/Info.plist.in
-            cmake/QuickLook-Info.plist.in
-            cmake/MuffinIcuData.cmake
-            installer/ba/UpdateHandoff.cs
-            profiles/macos
-            profiles/windows-arm64
-            scripts/check_macos_deployment.py
-            tests/installer/UpdateHandoffTest.cs
-          sparse-checkout-cone-mode: false
-
-      - name: Use repaired packaging and checks
-        if: github.event_name == 'workflow_dispatch'
-        shell: bash
-        run: |
-          cp .release-tooling/cmake/BuildDMG.cmake cmake/BuildDMG.cmake
-          cp .release-tooling/cmake/Info.plist.in cmake/Info.plist.in
-          if [ -f cmake/QuickLook-Info.plist.in ]; then
-            cp .release-tooling/cmake/QuickLook-Info.plist.in cmake/QuickLook-Info.plist.in
-          fi
-          mkdir -p profiles
-          cp .release-tooling/profiles/macos profiles/macos
-          cp .release-tooling/profiles/windows-arm64 profiles/windows-arm64
-          if [ -f cmake/MuffinIcuData.cmake ]; then
-            cp .release-tooling/cmake/MuffinIcuData.cmake cmake/MuffinIcuData.cmake
-          fi
-          cp .release-tooling/scripts/check_macos_deployment.py scripts/check_macos_deployment.py
-          # Preserve a tag's own dependency snapshot. Older tags use the
-          # reviewed compatibility snapshot and fail if it cannot resolve.
-          if [ ! -f conan.lock ]; then
-            cp .release-tooling/conan.lock conan.lock
-          fi
-          # The v0.7.18 tag predates the Windows installer handoff race fix.
-          # Rebuild its setup helper from the reviewed packaging revision.
-          if [ "$RUNNER_OS" = "Windows" ] && [ "$MUFFIN_RELEASE_TAG" = "v0.7.18" ]; then
-            cp .release-tooling/installer/ba/UpdateHandoff.cs installer/ba/UpdateHandoff.cs
-          fi
-          cp .release-tooling/tests/installer/UpdateHandoffTest.cs tests/installer/UpdateHandoffTest.cs
-          echo "Application source: $(git rev-parse HEAD)"
-          echo "Release tooling: $(git -C .release-tooling rev-parse HEAD)"
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -148,17 +59,6 @@ jobs:
       - name: Install Python tools
         run: python -m pip install --upgrade conan PySide6==6.10.2 -r requirements-build.txt
 
-      # An actions/cache archive is tied to the machine layout that saved it. Members are stored
-      # relative to GITHUB_WORKSPACE, and a lookup only matches entries saved with the same `path`
-      # string (it is hashed into the cache version). The windows-11-arm pool is not uniform:
-      # machines whose workspace shares the profile's drive (C:\a\...) archive ~/.conan2/p as
-      # ../../Users/runneradmin/.conan2/p, machines on D:\a\... archive absolute C:/Users/...
-      # paths. Under one namespace a D: machine restored the relative archive, which unpacked
-      # onto D: where Conan never looked, so `--build=missing` rebuilt every dependency from
-      # source. Give a workspace on another drive its own namespace: the first job on that
-      # layout builds from source once and saves an archive its own layout reads back. The
-      # original layout keeps the unsuffixed keys and its warm cache. windows-latest x64 needs
-      # no scope: its archives hold absolute paths, which restore on any machine.
       - name: Name the Conan cache after the workspace drive
         if: runner.os == 'Windows' && matrix.conan-arch == 'armv8'
         shell: pwsh
@@ -255,19 +155,11 @@ jobs:
         run: conan install . --lockfile=conan.lock -pr:h ${{ matrix.conan-profile || 'default' }} -s build_type=Release -s compiler.cppstd=${{ matrix.conan-cppstd }} -s arch=${{ matrix.conan-arch }} --build=missing
 
       # Persist the package store right after `conan install` populates it: the binaries never
-      # change during configure/build/test, so saving here survives a downstream failure. PRs only
-      # restore, never save -- otherwise each PR forks its own per-branch copy and pushes the repo
-      # past the 10 GB cache quota. Prune source/build/download temp dirs first so each entry stays
-      # small (Qt's source/build folders are hundreds of MB and are only needed to build, not to
-      # reuse the already-extracted binaries). Temporal flags only, never -f: -f would also delete
-      # the binary packages we just installed. (Release runs on tag pushes, so the PR guard is a
-      # no-op here but keeps the two workflows symmetric.)
+      # change during configure/build/test, so saving here survives a downstream failure.
       - name: Prune Conan cache
-        if: github.event_name != 'pull_request'
         run: conan cache clean --source --build --download
 
       - name: Save Conan packages
-        if: github.event_name != 'pull_request'
         uses: actions/cache/save@v4
         with:
           path: ~/.conan2/p
@@ -332,10 +224,14 @@ jobs:
       - name: Build
         run: cmake --build --preset conan-release
 
-      # Stream flushed RUN markers while each process is alive, including before a hang.
+      # The Windows installer checks below use a helper built by CTest.
+      # Preserve preview packages for debugging, then propagate test failures.
       - name: Test
+        id: tests
+        continue-on-error: true
         run: ${{ matrix.test-command }}
 
+      # Stream flushed RUN markers while each process is alive, including before a hang.
       - name: Build distribution
         run: cmake --build --preset conan-release --target dist
 
@@ -352,7 +248,6 @@ jobs:
       - name: Build DMG disk image
         if: runner.os == 'macOS'
         env:
-          # Also supplies the target to historical tags' older DMG CMake target.
           MACOSX_DEPLOYMENT_TARGET: '13.0'
         run: cmake --build --preset conan-release --target dmg
 
@@ -360,7 +255,6 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          # Historical release tags predate the Quick Look extension.
           if [ -f scripts/check_macos_quicklook.py ]; then
             python scripts/check_macos_quicklook.py --bundle build/Release/dist/Muffin.app
           fi
@@ -401,7 +295,6 @@ jobs:
         run: tar -czf "Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.tar.gz" -C build/Release/dist .
 
       - name: Test packaged Linux input methods
-        # Older immutable tags do not contain this build target or the probe.
         if: runner.os == 'Linux' && hashFiles('cmake/MuffinLinuxInputMethods.cmake') != ''
         shell: bash
         run: |
@@ -409,14 +302,6 @@ jobs:
           dbus-run-session -- xvfb-run -a python scripts/check_linux_input_methods.py \
             --archive "Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.tar.gz" \
             --probe build/Release/MuffinLinuxInputMethodProbe
-
-      - name: Upload distribution artifact
-        if: runner.os != 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}
-          path: Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.*
-          if-no-files-found: error
 
       - name: Build setup bundle
         if: runner.os == 'Windows'
@@ -433,27 +318,18 @@ jobs:
         run: |
           cmake "-DBINARY_DIR=$pwd/build" "-DDIST_DIR=$pwd/build/dist" "-DOUTPUT_DIR=$pwd/build/portable" -P cmake/BuildPortable.cmake
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $archive = "Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.7z"
-          & "$env:ProgramFiles/7-Zip/7z.exe" a -t7z $archive "./build/portable/*" -m0=LZMA2 -mx=9 -md=64m -ms=on -mmt=2
+          $archive = "Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.zip"
+          & "$env:ProgramFiles/7-Zip/7z.exe" a -tzip $archive "./build/portable/*" -mx=7
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:ProgramFiles/7-Zip/7z.exe" t $archive
 
       - name: Verify the Visual C++ runtime in the Windows packages
-        # Older tags rebuilt by workflow_dispatch predate app-local deployment.
-        if: runner.os == 'Windows' && (github.event_name != 'workflow_dispatch' || hashFiles('scripts/Test-WindowsRuntime.ps1') != '')
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           ./scripts/Test-WindowsRuntime.ps1 -Dist ./build/dist `
             -Msi "./build/Muffin-${{ env.MUFFIN_RELEASE_VERSION }}-${{ matrix.artifact-suffix }}.msi" `
-            -Archive "./Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.7z"
-
-      - name: Upload portable Windows distribution artifact
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}
-          path: Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.7z
-          if-no-files-found: error
+            -Archive "./Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.zip"
 
       - name: Verify installer integration choices
         if: runner.os == 'Windows'
@@ -471,103 +347,34 @@ jobs:
           & ./build/installer-options-test/IntegrationOptionsTest.exe --update-bundle $bundlePath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Sign Windows in-app update
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          MUFFIN_UPDATE_SIGNING_KEY: ${{ secrets.MUFFIN_UPDATE_SIGNING_KEY }}
+      - name: Collect packages
+        shell: bash
         run: |
-          ./scripts/Sign-WindowsUpdate.ps1 -Installer "./build/Muffin-Setup-${{ env.MUFFIN_RELEASE_VERSION }}-${{ matrix.artifact-suffix }}.exe" -Version "${{ env.MUFFIN_RELEASE_VERSION }}" -Architecture "${{ matrix.conan-arch == 'armv8' && 'arm64' || 'x64' }}"
+          set -eu
+          mkdir packages
+          suffix="${{ matrix.artifact-suffix }}"
+          case "$RUNNER_OS" in
+            Windows)
+              mv "Muffin-$MUFFIN_RELEASE_TAG-$suffix.zip" packages/
+              mv "build/Muffin-$MUFFIN_RELEASE_VERSION-$suffix.msi" packages/
+              mv "build/Muffin-Setup-$MUFFIN_RELEASE_VERSION-$suffix.exe" packages/ ;;
+            macOS)
+              mv "build/Release/Muffin-$MUFFIN_RELEASE_VERSION-$suffix.dmg" packages/
+              mv "Muffin-$MUFFIN_RELEASE_TAG-$suffix.tar.gz" packages/ ;;
+            Linux) mv "Muffin-$MUFFIN_RELEASE_TAG-$suffix.tar.gz" packages/ ;;
+            *) exit 1 ;;
+          esac
 
-      - name: Upload failed update entry logs
-        if: failure() && runner.os == 'Windows'
+      - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: update-entry-logs-${{ matrix.artifact-suffix }}
-          path: ${{ runner.temp }}/MuffinBundleCommandTest-*/*.log
-          if-no-files-found: ignore
-
-      - name: Upload MSI artifact
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}-msi
-          path: build/Muffin-*-${{ matrix.artifact-suffix }}.msi
+          name: packages-${{ matrix.artifact-suffix }}
+          path: packages/*
           if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
-      - name: Upload setup bundle artifact
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}-setup
-          path: |
-            build/Muffin-Setup-*-${{ matrix.artifact-suffix }}.exe
-            build/Muffin-Setup-*-${{ matrix.artifact-suffix }}.update.json
-          if-no-files-found: error
-
-      - name: Upload DMG artifact
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Muffin-${{ env.MUFFIN_RELEASE_TAG }}-macos-arm64-dmg
-          path: build/Release/Muffin-*-macos-arm64.dmg
-          if-no-files-found: error
-
-  publish:
-    name: Publish GitHub release and mirror to CNB
-    needs: build
-    runs-on: ubuntu-latest
-    # Serialize publication across tags: a historical rebuild must not race the
-    # stable feed pointer of a newer release.
-    concurrency:
-      group: muffin-release-publication
-      cancel-in-progress: false
-    permissions:
-      contents: write
-    steps:
-      - name: Check out publication tooling
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.workflow_sha }}
-
-      - name: Set up publication Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-
-      - name: Install signature verifier
-        run: python -m pip install -r requirements-release.txt
-
-      - name: Test publication contracts
-        run: python scripts/test_publish_cnb_release.py
-
-      - name: Download distribution artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-artifacts
-
-      - name: Prepare static update catalogs
-        env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-        run: python scripts/publish_cnb_release.py --tag "$RELEASE_TAG" --assets release-artifacts --output update-metadata --prepare-only
-
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          name: Muffin ${{ inputs.tag || github.ref_name }}
-          make_latest: legacy
-          files: |
-            release-artifacts/**/*.7z
-            release-artifacts/**/*.tar.gz
-            release-artifacts/**/*.msi
-            release-artifacts/**/*.exe
-            release-artifacts/**/*.dmg
-            release-artifacts/**/*.update.json
-            update-metadata/github/muffin-update.json
-
-      - name: Mirror the same build artifacts to CNB, then advance update channel
-        env:
-          CNB_RELEASE_TOKEN: ${{ secrets.CNB_RELEASE_TOKEN }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-        run: python scripts/publish_cnb_release.py --tag "$RELEASE_TAG" --assets release-artifacts --output update-metadata
+      - name: Require passing tests
+        if: steps.tests.outcome != 'success'
+        shell: bash
+        run: exit 1

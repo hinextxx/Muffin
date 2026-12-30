@@ -25,6 +25,7 @@
 #include <QClipboard>
 #include <QCompleter>
 #include <QDir>
+#include <QEasingCurve>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFrame>
@@ -332,19 +333,34 @@ void testHoverAndFocusAnimatorsEaseOutCubic() {
   const NodeId id = NodeId::create();
   int hoverPaints = 0;
   int focusPaints = 0;
-  hover.repaintBlock = [&](NodeId) { ++hoverPaints; };
-  focus.repaintBlock = [&](NodeId) { ++focusPaints; };
+  // The event loop can deliver a timer late. Compare a real intermediate
+  // frame with OutCubic at its own timestamp, away from the linear endpoints.
+  constexpr qreal durationMs = 500.0;
+  QElapsedTimer elapsed;
+  const QEasingCurve curve(QEasingCurve::OutCubic);
+  const auto matchesCurve = [&](qreal phase) {
+    const qreal t = elapsed.elapsed() / durationMs;
+    return t >= 0.15 && t <= 0.65 && qAbs(phase - curve.valueForProgress(t)) < 0.04;
+  };
+  bool hoverEased = false;
+  bool focusEased = false;
+  hover.repaintBlock = [&](NodeId) {
+    ++hoverPaints;
+    hoverEased = hoverEased || matchesCurve(hover.phase());
+  };
+  focus.repaintBlock = [&](NodeId) {
+    ++focusPaints;
+    focusEased = focusEased || matchesCurve(focus.phase());
+  };
 
-  hover.setHovered(id, 220.0);
-  focus.setFocused(id, 220.0);
+  elapsed.start();
+  hover.setHovered(id, durationMs);
+  focus.setFocused(id, durationMs);
   require(hover.isAnimating() && focus.isAnimating(), "animators start ticking on positive duration");
 
-  // Around 45-55% of duration, OutCubic easing must already exceed linear progress (> 0.65).
-  QTest::qWait(105);
-  require(hover.phase() > 0.65 && hover.phase() <= 1.0, "HoverAnimator uses OutCubic easing");
-  require(focus.phase() > 0.65 && focus.phase() <= 1.0, "FocusAnimator uses OutCubic easing");
-
   waitUntil([&] { return !hover.isAnimating() && !focus.isAnimating(); }, "fade-in finishes and stops timers");
+  require(hoverEased, "HoverAnimator uses OutCubic easing");
+  require(focusEased, "FocusAnimator uses OutCubic easing");
   require(qFuzzyCompare(hover.phase(), 1.0) && qFuzzyCompare(focus.phase(), 1.0), "fade-in reaches 1.0");
   require(hoverPaints > 2 && focusPaints > 2, "animators trigger repaint callbacks");
 

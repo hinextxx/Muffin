@@ -22,7 +22,7 @@
   },
   {
     "name": "macOS ARM64",
-    "runner": "macos-latest",
+    "runner": "macos-15",
     "conan-profile": "profiles/macos",
     "cache-platform": "macOS-target-13.0",
     "artifact-suffix": "macos-arm64",

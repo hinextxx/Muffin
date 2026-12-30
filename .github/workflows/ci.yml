@@ -61,7 +61,7 @@ jobs:
             conan-cppstd: 20
             test-command: ctest --preset conan-release --verbose
           - name: macOS
-            runner: macos-latest
+            runner: macos-15
             conan-profile: profiles/macos
             cache-platform: macOS-target-13.0
             conan-arch: armv8

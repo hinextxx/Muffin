@@ -22,7 +22,7 @@ jobs:
   dmg:
     name: DMG logical capacity probe
     if: inputs.probe == 'dmg'
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Package a sparse app payload

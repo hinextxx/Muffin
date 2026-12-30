@@ -297,7 +297,7 @@ jobs:
           # Linux dist carries its Qt libraries and plugins (no display →
           # drive it headless with offscreen). macOS uses macdeployqt and its
           # PlugIns/platforms ships ONLY cocoa — offscreen is never bundled —
-          # and macos-latest runs a real window server, so launch it under the
+          # and the macOS runner has a window server, so launch it under the
           # default cocoa platform. --version exits inside QCommandLineParser
           # before any window is shown. env -i keeps both honest about not
           # relying on leaked env vars to find Qt.

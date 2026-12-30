@@ -23,11 +23,18 @@ bool runTool(const QString& program, const QStringList& arguments, int timeout, 
   }
   tool.start(program, arguments);
   if (!tool.waitForFinished(timeout)) {
+    qWarning("Mac update: %s failed to start or finish (process error %d)", qPrintable(QFileInfo(program).fileName()),
+             int(tool.error()));
     tool.kill();
     tool.waitForFinished();
     return false;
   }
-  return tool.exitStatus() == QProcess::NormalExit && tool.exitCode() == 0;
+  if (tool.exitStatus() != QProcess::NormalExit || tool.exitCode() != 0) {
+    qWarning("Mac update: %s %s (code %d)", qPrintable(QFileInfo(program).fileName()),
+             tool.exitStatus() == QProcess::CrashExit ? "crashed" : "failed", tool.exitCode());
+    return false;
+  }
+  return true;
 }
 
 bool matchesBundle(const QString& path, const QString& version) {
@@ -98,22 +105,30 @@ std::shared_ptr<muffin::MacUpdate> muffin::MacUpdate::prepare(const QString& bun
         QVersionNumber::fromString(package.version) <= QVersionNumber::fromString(current))
       return {};
     auto update = std::shared_ptr<MacUpdate>(new MacUpdate(bundle));
-    if (!update->staging_.isValid())
+    if (!update->staging_.isValid()) {
+      qWarning("Mac update: could not create the staging directory");
       return {};
+    }
     // Rehash on restart and pass the same open descriptor to tar, even if
     // the pathname is replaced while the user has a pending download.
     QFile input(archive);
     QCryptographicHash hash(QCryptographicHash::Sha256);
     if (!input.open(QIODevice::ReadOnly) || input.size() != package.size || !hash.addData(&input) ||
-        hash.result() != package.sha256 || !input.seek(0))
+        hash.result() != package.sha256 || !input.seek(0)) {
+      qWarning("Mac update: could not read or verify the archive");
       return {};
+    }
     const auto path = update->staging_.filePath(QStringLiteral("Muffin.app"));
     if (!runTool(QStringLiteral("/usr/bin/tar"),
                  {QStringLiteral("-xzf"), QStringLiteral("-"), QStringLiteral("-C"), update->staging_.path(),
                   QStringLiteral("./Muffin.app")},
-                 120000, input.handle()) ||
-        QFileInfo(path).isSymLink() || !matchesBundle(path, package.version) ||
-        !runTool(QStringLiteral("/usr/bin/codesign"),
+                 120000, input.handle()))
+      return {};
+    if (QFileInfo(path).isSymLink() || !matchesBundle(path, package.version)) {
+      qWarning("Mac update: staged bundle does not match the expected app and version");
+      return {};
+    }
+    if (!runTool(QStringLiteral("/usr/bin/codesign"),
                  {QStringLiteral("--verify"), QStringLiteral("--deep"), QStringLiteral("--strict"), path}, 30000) ||
         !runTool(path + QStringLiteral("/Contents/MacOS/Muffin"), {QStringLiteral("--version")}, 15000))
       return {};

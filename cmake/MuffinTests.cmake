@@ -574,7 +574,12 @@ muffin_add_test(NAME MuffinPerfFileLoggerTest SOURCE tests/diagnostics/PerfFileL
 
 # --- app ---
 if(APPLE)
+  # A relocatable, native executable for the two isolated update bundles.
+  add_executable(MuffinMacUpdateFixture EXCLUDE_FROM_ALL tests/app/MacUpdateFixture.cpp)
+  set_target_properties(MuffinMacUpdateFixture PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
   muffin_add_test(NAME MuffinMacUpdateTest SOURCE tests/app/MacUpdateTest.cpp LINK MuffinUi)
+  add_dependencies(MuffinMacUpdateTest MuffinMacUpdateFixture)
+  target_compile_definitions(MuffinMacUpdateTest PRIVATE MUFFIN_UPDATE_FIXTURE="$<TARGET_FILE:MuffinMacUpdateFixture>")
 endif()
 muffin_add_test(NAME MuffinApplicationPathsTest SOURCE tests/app/ApplicationPathsTest.cpp LINK MuffinCore)
 add_test(NAME MuffinPortablePackagingTest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_portable_packaging.py")

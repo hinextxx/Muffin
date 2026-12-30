@@ -78,9 +78,31 @@ void makeBundle(const QString& bundle, const QString& version) {
                  .arg(version)
                  .toUtf8());
   info.close();
-  require(QFile::copy("/usr/bin/true", bundle + "/Contents/MacOS/Muffin"), "use a no-op fixture executable");
+  const auto executable = bundle + "/Contents/MacOS/Muffin";
+  require(QFile::copy(QString::fromUtf8(MUFFIN_UPDATE_FIXTURE), executable), "copy native fixture executable");
   require(QProcess::execute("/usr/bin/codesign", {"--force", "--sign", "-", "--timestamp=none", bundle}) == 0,
           "sign the isolated fixture bundle");
+  require(QProcess::execute("/usr/bin/codesign", {"--verify", "--deep", "--strict", bundle}) == 0,
+          "verify fixture signature before archiving");
+  require(QProcess::execute(executable, {"--version"}) == 0, "launch fixture before archiving");
+}
+
+UpdatePackage packageFor(const QString& archive, const QString& version) {
+  QFile file(archive);
+  require(file.open(QIODevice::ReadOnly), "open archive");
+  QCryptographicHash hash(QCryptographicHash::Sha256);
+  require(hash.addData(&file), "hash archive");
+  return {version, "arm64", {}, file.size(), hash.result()};
+}
+
+void stageDistribution(const QString& archive, const QString& version) {
+  QTemporaryDir root;
+  require(root.isValid(), "create isolated distribution check directory");
+  const auto installed = root.filePath("Muffin.app");
+  QCoreApplication::setApplicationVersion("0.0.0");
+  makeBundle(installed, QCoreApplication::applicationVersion());
+  const auto update = MacUpdate::prepare(installed, archive, packageFor(archive, version));
+  require(update != nullptr, "stage and launch the packaged Mac distribution");
 }
 
 void bundleExchange() {
@@ -92,10 +114,7 @@ void bundleExchange() {
   makeBundle(installed, "1.0.0");
   makeBundle(source + "/Muffin.app", "2.0.0");
   require(QProcess::execute("/usr/bin/tar", {"-czf", archive, "-C", source, "."}) == 0, "create CI-style archive");
-  QFile file(archive);
-  require(file.open(QIODevice::ReadOnly), "open archive");
-  UpdatePackage package{
-      "2.0.0", "arm64", {}, file.size(), QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha256)};
+  const auto package = packageFor(archive, "2.0.0");
   auto mismatched = package;
   mismatched.version = "2.0.1";
   require(!MacUpdate::prepare(installed, archive, mismatched), "bundle version must match signed version");
@@ -109,7 +128,8 @@ void bundleExchange() {
   };
   {
     auto update = MacUpdate::prepare(installed, archive, package);
-    require(update && installedVersion().contains("1.0.0"), "staging leaves the original in place");
+    require(update != nullptr, "prepare the signed fixture for installation");
+    require(installedVersion().contains("1.0.0"), "staging leaves the original in place");
     const auto dirs = QDir(root.path()).entryList({".Muffin-update-*"}, QDir::Dirs | QDir::Hidden);
     require(dirs.size() == 1, "only the active attempt remains staged");
     const auto binary = root.filePath(dirs.first() + "/Muffin.app/Contents/MacOS/Muffin");
@@ -125,6 +145,10 @@ void bundleExchange() {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
+  if (argc == 4 && app.arguments().at(1) == "--check-archive") {
+    stageDistribution(app.arguments().at(2), app.arguments().at(3));
+    return 0;
+  }
   QCoreApplication::setApplicationVersion("1.0.0");
   runTest("signedCatalog", signedCatalog);
   runTest("bundleExchange", bundleExchange);

@@ -312,6 +312,13 @@ jobs:
         shell: bash
         run: tar -czf "Muffin-${{ env.MUFFIN_RELEASE_TAG }}-${{ matrix.artifact-suffix }}.tar.gz" -C build/Release/dist .
 
+      - name: Stage the packaged macOS update
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          build/Release/MuffinMacUpdateTest --check-archive \
+            "Muffin-$MUFFIN_RELEASE_TAG-macos-arm64.tar.gz" "$MUFFIN_RELEASE_VERSION"
+
       - name: Test packaged Linux input methods
         if: runner.os == 'Linux' && hashFiles('cmake/MuffinLinuxInputMethods.cmake') != ''
         shell: bash

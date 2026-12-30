@@ -24,6 +24,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCompleter>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFrame>
@@ -293,7 +294,10 @@ void testFloatingFindBarCardAndTheme() {
 }
 
 void testQuickOpenCommandPaletteFramelessCard() {
-  QTemporaryDir dir;
+  // Quick Open also fuzzy-matches paths. Even a parent matching the query
+  // must not affect the results inside this workspace.
+  QTemporaryDir dir(QDir::temp().filePath(QStringLiteral("beta-XXXXXX")));
+  require(dir.isValid(), "create Quick Open workspace");
   const QString a = dir.filePath(QStringLiteral("alpha-notes.md"));
   const QString b = dir.filePath(QStringLiteral("beta-plan.md"));
   for (const QString& p : {a, b}) {
@@ -306,7 +310,7 @@ void testQuickOpenCommandPaletteFramelessCard() {
   const auto darkDef = ThemeDefinition::builtIn(QStringLiteral("muffin-dark")).value();
   dialog.setThemeDefinition(darkDef);
   dialog.setSmoothAnimationsEnabled(false);
-  dialog.setCandidates({a, b});
+  dialog.setWorkspace(dir.path(), {QStringLiteral("md")});
 
   require(dialog.windowFlags().testFlag(Qt::FramelessWindowHint),
           "QuickOpenDialog should be frameless command palette");
@@ -316,6 +320,7 @@ void testQuickOpenCommandPaletteFramelessCard() {
   auto* results = dialog.findChild<QListWidget*>(QStringLiteral("QuickOpenResults"));
   require(filter && results, "QuickOpenDialog preserves filter and results object names");
 
+  waitUntil([&] { return results->count() == 2; }, "QuickOpenDialog loads both workspace files");
   filter->setText(QStringLiteral("beta"));
   waitUntil([&] { return results->count() == 1; }, "QuickOpenDialog filters candidates");
   require(dialog.selectedPath() == b, "QuickOpenDialog selects matched file");

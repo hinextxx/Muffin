@@ -49,6 +49,7 @@ jobs:
           python-version: '3.13'
       - name: Test release tooling with temporary keys
         run: |
+          command -v zstd || sudo apt-get install -y zstd
           python -m pip install -r requirements-release.txt
           python scripts/test_publish_cnb_release.py
           python scripts/test_personal_release.py
@@ -432,6 +433,18 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$(git rev-parse HEAD)"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/previous-tags"
+      - name: Build and check optional macOS delta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/mac-delta"
+          if python scripts/macos_delta.py release-artifacts "$RUNNER_TEMP/previous-tags" "$RUNNER_TEMP/mac-delta"; then
+            if compgen -G "$RUNNER_TEMP/mac-delta/*.delta" > /dev/null; then
+              echo "MAC_DELTA_DIR=$RUNNER_TEMP/mac-delta" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "::warning::Could not verify a macOS delta. Publishing full packages only."
+          fi
       - name: Sign and verify update manifests
         env:
           MUFFIN_UPDATE_SIGNING_KEY: ${{ secrets.PERSONAL_UPDATE_SIGNING_KEY }}

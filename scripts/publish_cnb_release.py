@@ -87,6 +87,22 @@ def signing_key(public_key_path):
     return key
 
 
+def package_metadata(files, package, tag, arch):
+    metadata = update_metadata(package, tag, arch)
+    if package.name == f"Muffin-{tag}-macos-arm64.tar.gz":
+        for name, delta in files.items():
+            if not name.endswith(".delta"):
+                continue
+            prefix = f"Muffin-{tag}-macos-arm64-from-"
+            previous = name.removeprefix(prefix).removesuffix(".delta")
+            if ("delta" in metadata or not name.startswith(prefix) or version(previous) >= version(tag) or delta.name != name
+                    or not 0 < delta.stat().st_size < metadata["size"]):
+                raise PublishError("Invalid macOS delta")
+            metadata["delta"] = {"fromVersion": previous[1:], "fileName": name,
+                                 "size": delta.stat().st_size, "sha256": sha256(delta)}
+    return metadata
+
+
 def sign_package(files, stem, suffix, tag, arch, key):
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec, utils
@@ -94,7 +110,7 @@ def sign_package(files, stem, suffix, tag, arch, key):
     package = files.get(stem + suffix)
     if not package:
         raise PublishError(f"Missing update package: {stem}{suffix}")
-    payload = json.dumps(update_metadata(package, tag, arch), separators=(",", ":")).encode()
+    payload = json.dumps(package_metadata(files, package, tag, arch), separators=(",", ":")).encode()
     signature = key.sign(payload, ec.ECDSA(hashes.SHA256(), deterministic_signing=True))
     # Security.framework uses DER. Windows CNG requires fixed-width r || s.
     if suffix == ".exe":
@@ -137,7 +153,7 @@ def verify_packages(files, tag, public_key_path):
             key.verify(signature, payload, ec.ECDSA(hashes.SHA256()))
         except Exception as error:
             raise PublishError(f"Invalid update signature: {stem}") from error
-        if json.loads(payload) != update_metadata(installer, tag, arch):
+        if json.loads(payload) != package_metadata(files, installer, tag, arch):
             raise PublishError(f"Signed metadata does not match {installer.name}")
 
 

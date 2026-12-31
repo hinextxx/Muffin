@@ -2,8 +2,10 @@
 
 import os
 from pathlib import Path
+import shutil
 import sys
 
+from macos_delta import MAX_DELTA, delta_name, previous_version
 from personal_build import ROOT, plan
 from publish_cnb_release import (
     PublishError, release_catalog, sha256, sign_package, signing_key, verify_packages, version, write_catalog,
@@ -35,13 +37,18 @@ def check_version(number, tag, previous_tags):
             raise PublishError("A newer or equal personal version has already been published")
 
 
-def prepare(directory, number, tag, public_key=PUBLIC_KEY):
+def prepare(directory, number, tag, public_key=PUBLIC_KEY, *, delta=None, previous=None):
     plan("all", number, tag)
     files = {p.name: p for p in directory.iterdir()}
     if set(files) != package_names(number) or any(
         p.is_symlink() or not p.is_file() or not p.stat().st_size for p in files.values()
     ):
         raise PublishError("Expected exactly nine non-empty packages for this version")
+    if delta is not None:
+        if (not previous or delta.name != delta_name(previous, number) or delta.is_symlink()
+                or not delta.is_file() or not 0 < delta.stat().st_size <= MAX_DELTA):
+            raise PublishError("Invalid personal delta package")
+        files[delta.name] = shutil.copyfile(delta, directory / delta.name)
     key = signing_key(public_key)
     build_tag = "v" + number
     for arch in ("x64", "arm64"):
@@ -58,5 +65,9 @@ def prepare(directory, number, tag, public_key=PUBLIC_KEY):
 if __name__ == "__main__":
     number = (ROOT / "personal-version.txt").read_text().strip()
     tag = os.environ["GITHUB_REF_NAME"]
-    check_version(number, tag, Path(sys.argv[2]).read_text().splitlines())
-    prepare(Path(sys.argv[1]), number, tag)
+    tags = Path(sys.argv[2]).read_text().splitlines()
+    check_version(number, tag, tags)
+    previous = previous_version(tags, number)
+    delta_dir = os.environ.get("MAC_DELTA_DIR")
+    delta = Path(delta_dir) / delta_name(previous, number) if delta_dir and previous else None
+    prepare(Path(sys.argv[1]), number, tag, previous=previous, delta=delta)

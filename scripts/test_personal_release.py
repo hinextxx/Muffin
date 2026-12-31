@@ -1,14 +1,20 @@
 """Offline tests for personal builds. No publication credentials or network."""
 
 import base64
+import hashlib
+import io
 import json
+import os
 from pathlib import Path
+import struct
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from macos_delta import MAGIC, archive_name, delta_name, make_delta, previous_version, verify_previous
 from personal_build import plan
 from personal_release import PUBLIC_KEY, check_version, package_names, prepare
 from publish_cnb_release import PublishError, update_public_key, verify_packages
@@ -69,6 +75,54 @@ class PersonalReleaseTests(unittest.TestCase):
         files[f"Muffin-Setup-{NUMBER}-windows-arm64.exe"].write_bytes(b"changed")
         with self.assertRaises(PublishError):
             verify_packages(files, "v" + NUMBER, self.public)
+
+    def test_signed_delta(self):
+        previous = previous_version(["v1.0.0", "personal-v0.7.99", "personal-v0.7.100"], NUMBER)
+        self.assertEqual(previous, "0.7.100")
+        delta = self.assets.parent / delta_name(previous, NUMBER)
+        archive = self.assets / archive_name(NUMBER)
+        old = self.assets.parent / archive_name(previous)
+        exe = os.urandom(16384)
+
+        def bundle(out, items):
+            with tarfile.open(out, "w:gz") as tar:
+                for name, data in items.items():
+                    info = tarfile.TarInfo("./Muffin.app/Contents/" + name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+
+        bundle(old, {"MacOS/Muffin": exe, "Info.plist": b"same", "removed": b"old"})
+        bundle(archive, {"MacOS/Muffin": exe + b"change", "Info.plist": b"same", "added": b"new"})
+        self.assertTrue(make_delta(old, archive, previous, NUMBER, delta))
+        data = delta.read_bytes()
+        self.assertTrue(data.startswith(MAGIC))
+        length, = struct.unpack_from(">I", data, len(MAGIC))
+        records = json.loads(data[12:12 + length])["files"]
+        self.assertEqual([r["path"] for r in records], ["Contents/Info.plist", "Contents/MacOS/Muffin",
+                                                       "Contents/added"])
+        self.assertEqual(records[0]["patchSize"], 0)
+        self.assertEqual(records[1]["baseSha256"], hashlib.sha256(exe).hexdigest())
+        self.assertNotIn("baseSha256", records[2])
+        prepare(self.assets, NUMBER, TAG, self.public, delta=delta, previous=previous)
+        files = {p.name: p for p in self.assets.iterdir()}
+        manifest = files[f"Muffin-v{NUMBER}-macos-arm64.update.json"]
+        verify_previous(archive, manifest, NUMBER, self.public)
+        meta = json.loads(base64.b64decode(json.loads(manifest.read_bytes())["payload"]))
+        self.assertEqual(meta["delta"], {"fromVersion": previous, "fileName": delta.name,
+                                         "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+        self.assertIn(delta.name, files["SHA256SUMS"].read_text())
+        self.assertIn(delta.name, files["muffin-update.json"].read_text())
+        files[delta.name].write_bytes(b"corrupt")
+        with self.assertRaises(PublishError):
+            verify_packages(files, "v" + NUMBER, self.public)
+        archive.write_bytes(b"corrupt")
+        with self.assertRaises(PublishError):
+            verify_previous(archive, manifest, NUMBER, self.public)
+        bundle(archive, {"Info.plist": b"ok", "MacOS/Muffin": b"tiny"})
+        self.assertFalse(make_delta(old, archive, previous, NUMBER, self.assets / "tiny.delta"))
+        bundle(archive, {"Info.plist": b"ok", "MacOS/Muffin": exe, "../escape": b"bad"})
+        with self.assertRaises(PublishError):
+            make_delta(old, archive, previous, NUMBER, self.assets / "bad.delta")
 
     def test_unexpected_or_missing_package(self):
         extra = self.assets / "unrelated.zip"

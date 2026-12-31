@@ -5,10 +5,10 @@ from pathlib import Path
 import shutil
 import sys
 
-from macos_delta import MAX_DELTA, delta_name, previous_version
+from macos_delta import archive_name, delta_name, previous_versions
 from personal_build import ROOT, plan
 from publish_cnb_release import (
-    PublishError, release_catalog, sha256, sign_package, signing_key, verify_packages, version, write_catalog,
+    PublishError, mac_delta_limit, release_catalog, sha256, sign_package, signing_key, verify_packages, write_catalog,
 )
 
 RELEASES = "https://github.com/hinextxx/Muffin/releases"
@@ -32,23 +32,25 @@ def package_names(number):
 
 def check_version(number, tag, previous_tags):
     plan("all", number, tag)
-    for previous in previous_tags:
-        if previous.startswith("personal-v") and version(previous.removeprefix("personal-")) >= version("v" + number):
-            raise PublishError("A newer or equal personal version has already been published")
+    return previous_versions(previous_tags, number)
 
 
-def prepare(directory, number, tag, public_key=PUBLIC_KEY, *, delta=None, previous=None):
-    plan("all", number, tag)
+def prepare(directory, number, tag, public_key=PUBLIC_KEY, *, delta_dir=None, previous_tags=()):
+    previous = check_version(number, tag, previous_tags)
     files = {p.name: p for p in directory.iterdir()}
     if set(files) != package_names(number) or any(
         p.is_symlink() or not p.is_file() or not p.stat().st_size for p in files.values()
     ):
         raise PublishError("Expected exactly nine non-empty packages for this version")
-    if delta is not None:
-        if (not previous or delta.name != delta_name(previous, number) or delta.is_symlink()
-                or not delta.is_file() or not 0 < delta.stat().st_size <= MAX_DELTA):
+    if delta_dir is not None:
+        allowed = {delta_name(v, number) for v in previous}
+        limit = mac_delta_limit(files[archive_name(number)].stat().st_size)
+        deltas = list(delta_dir.iterdir())
+        if any(p.name not in allowed or p.is_symlink() or not p.is_file() or not 0 < p.stat().st_size <= limit
+               for p in deltas):
             raise PublishError("Invalid personal delta package")
-        files[delta.name] = shutil.copyfile(delta, directory / delta.name)
+        for delta in deltas:
+            files[delta.name] = shutil.copyfile(delta, directory / delta.name)
     key = signing_key(public_key)
     build_tag = "v" + number
     for arch in ("x64", "arm64"):
@@ -66,8 +68,5 @@ if __name__ == "__main__":
     number = (ROOT / "personal-version.txt").read_text().strip()
     tag = os.environ["GITHUB_REF_NAME"]
     tags = Path(sys.argv[2]).read_text().splitlines()
-    check_version(number, tag, tags)
-    previous = previous_version(tags, number)
     delta_dir = os.environ.get("MAC_DELTA_DIR")
-    delta = Path(delta_dir) / delta_name(previous, number) if delta_dir and previous else None
-    prepare(Path(sys.argv[1]), number, tag, previous=previous, delta=delta)
+    prepare(Path(sys.argv[1]), number, tag, previous_tags=tags, delta_dir=Path(delta_dir) if delta_dir else None)

@@ -115,12 +115,14 @@ void stageDelta(const QStringList& args) {
   require(manifest.open(QIODevice::ReadOnly) && key.open(QIODevice::ReadOnly), "open signed delta test inputs");
   const auto envelope = manifest.readAll();
   const auto publicKey = QByteArray::fromHex(key.readAll());
-  QCoreApplication::setApplicationVersion("0.0.0");
-  const auto skipped = UpdatePackage::verify(envelope, release, "arm64", publicKey);
-  require(skipped && !skipped->delta, "skipping a version retains only the full signed download");
   QCoreApplication::setApplicationVersion(previous);
   auto package = UpdatePackage::verify(envelope, release, "arm64", publicKey);
-  require(package && package->delta, "exact base selects the signed delta");
+  if (args.at(1) == "--check-full-only") {
+    require(package && !package->delta, "unavailable or invalid deltas retain the signed full download");
+    return;
+  }
+  require(package && package->delta && package->delta->fromVersion == previous,
+          "exact base selects the matching signed delta");
   const auto patch = QFileInfo(manifest).dir().filePath(package->delta->fileName);
   require(MacUpdate::prepare(installed, patch, *package) != nullptr, "verify, reconstruct and probe the updated app");
   package->delta->sha256[0] ^= 1;
@@ -171,7 +173,7 @@ int main(int argc, char** argv) {
     makeBundle(app.arguments().at(2), app.arguments().at(3));
     return 0;
   }
-  if (argc == 8 && app.arguments().at(1) == "--check-delta") {
+  if (argc == 8 && (app.arguments().at(1) == "--check-delta" || app.arguments().at(1) == "--check-full-only")) {
     stageDelta(app.arguments());
     return 0;
   }

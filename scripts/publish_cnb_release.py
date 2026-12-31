@@ -24,6 +24,7 @@ GITHUB = f"https://github.com/{REPO}/releases"
 CATALOG = "muffin-update.json"
 FEED_URL = f"{WEB}/download/updates/{CATALOG}"
 SUFFIXES = (".7z", ".tar.gz", ".msi", ".exe", ".dmg", ".update.json")
+MAX_MAC_DELTAS = 5
 
 
 class PublishError(RuntimeError):
@@ -87,19 +88,29 @@ def signing_key(public_key_path):
     return key
 
 
+def mac_delta_limit(full_size):
+    # Match the client's 64 MiB cap and inclusive 70% cutoff.
+    return min(64 << 20, full_size * 7 // 10)
+
+
 def package_metadata(files, package, tag, arch):
     metadata = update_metadata(package, tag, arch)
     if package.name == f"Muffin-{tag}-macos-arm64.tar.gz":
+        deltas = []
+        prefix = f"Muffin-{tag}-macos-arm64-from-"
         for name, delta in files.items():
             if not name.endswith(".delta"):
                 continue
-            prefix = f"Muffin-{tag}-macos-arm64-from-"
             previous = name.removeprefix(prefix).removesuffix(".delta")
-            if ("delta" in metadata or not name.startswith(prefix) or version(previous) >= version(tag) or delta.name != name
-                    or not 0 < delta.stat().st_size < metadata["size"]):
+            if (len(deltas) >= MAX_MAC_DELTAS or not name.startswith(prefix) or version(previous) >= version(tag)
+                    or delta.name != name or not 0 < delta.stat().st_size <= mac_delta_limit(metadata["size"])):
                 raise PublishError("Invalid macOS delta")
-            metadata["delta"] = {"fromVersion": previous[1:], "fileName": name,
-                                 "size": delta.stat().st_size, "sha256": sha256(delta)}
+            deltas.append({"fromVersion": previous[1:], "fileName": name,
+                           "size": delta.stat().st_size, "sha256": sha256(delta)})
+        if deltas:
+            deltas.sort(key=lambda d: version("v" + d["fromVersion"]), reverse=True)
+            metadata["deltas"] = deltas
+            metadata["delta"] = deltas[0]  # Compatibility with single-delta clients.
     return metadata
 
 

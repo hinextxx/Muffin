@@ -437,7 +437,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$(git rev-parse HEAD)"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/previous-tags"
-      - name: Build and check optional macOS delta
+      - name: Build and verify direct macOS deltas for up to five previous releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -448,7 +448,7 @@ jobs:
               echo "MAC_DELTA_DIR=$RUNNER_TEMP/mac-delta" >> "$GITHUB_ENV"
             fi
           else
-            echo "::warning::Could not verify a macOS delta. Publishing full packages only."
+            echo "::warning::Could not prepare macOS deltas. Publishing full packages only."
           fi
       - name: Sign and verify update manifests
         env:

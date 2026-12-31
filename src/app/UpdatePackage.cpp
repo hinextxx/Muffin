@@ -3,9 +3,11 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
-#include <QJsonArray>
+#include <QSet>
+#include <QVersionNumber>
 
 #ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
@@ -20,7 +22,7 @@ namespace {
 constexpr qint64 kMaxInstallerSize = 1024LL * 1024 * 1024;
 
 bool validVersion(const QString& version) {
-  static const QRegularExpression pattern(QStringLiteral("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"));
+  static const QRegularExpression pattern(QStringLiteral("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\z"));
   return version.size() <= 32 && pattern.match(version).hasMatch();
 }
 
@@ -37,6 +39,38 @@ QString packageStem(muffin::UpdateTarget target, const QString& version, const Q
 
 QString packageSuffix(muffin::UpdateTarget target) {
   return target == muffin::UpdateTarget::MacOS ? QStringLiteral(".tar.gz") : QStringLiteral(".exe");
+}
+
+std::optional<muffin::UpdateDelta> selectMacDelta(const QJsonObject& metadata, const muffin::UpdatePackage& package) {
+  // Only older manifests without a list use the single-delta field.
+  const auto list = metadata.value(QStringLiteral("deltas"));
+  auto candidates = list.toArray();
+  if (list.isUndefined() && metadata.contains(QStringLiteral("delta")))
+    candidates.append(metadata.value(QStringLiteral("delta")));
+  const auto target = QVersionNumber::fromString(package.version);
+  if (candidates.isEmpty() || candidates.size() > 5 || target.segmentCount() != 3)
+    return std::nullopt;
+
+  const auto stem = packageStem(muffin::UpdateTarget::MacOS, package.version, package.architecture);
+  QSet<QString> versions;
+  std::optional<muffin::UpdateDelta> selected;
+  for (const auto& value : candidates) {
+    const auto object = value.toObject();
+    const auto from = object.value(QStringLiteral("fromVersion")).toString();
+    const auto source = QVersionNumber::fromString(from);
+    const auto name = object.value(QStringLiteral("fileName")).toString();
+    const auto size = object.value(QStringLiteral("size")).toInteger();
+    const auto digest = object.value(QStringLiteral("sha256")).toString().toLatin1();
+    const auto hash = QByteArray::fromHex(digest);
+    if (!validVersion(from) || source.segmentCount() != 3 || source >= target || versions.contains(from) ||
+        name != stem + QStringLiteral("-from-v%1.delta").arg(from) || size <= 0 || size > package.size * 7 / 10 ||
+        size > muffin::UpdateDelta::maxSize || hash.size() != 32 || hash.toHex() != digest)
+      return std::nullopt;
+    versions.insert(from);
+    if (from == QCoreApplication::applicationVersion())
+      selected = muffin::UpdateDelta{from, name, size, hash};
+  }
+  return selected;
 }
 
 bool verifySignature(const QByteArray& payload, const QByteArray& signature, const QByteArray& publicKey) {
@@ -168,18 +202,7 @@ std::optional<muffin::UpdatePackage> muffin::UpdatePackage::verify(const QByteAr
       result.fileName != packageStem(release.target, result.version, architecture) + packageSuffix(release.target))
     return std::nullopt;
   // A delta is optional. Keep the verified full package for older installations and retries.
-  if (release.target == UpdateTarget::MacOS && metadata.contains(QStringLiteral("delta"))) {
-    const auto object = metadata.value(QStringLiteral("delta")).toObject();
-    const auto from = object.value(QStringLiteral("fromVersion")).toString();
-    const auto name = object.value(QStringLiteral("fileName")).toString();
-    const auto size = object.value(QStringLiteral("size")).toInteger();
-    const auto digest = object.value(QStringLiteral("sha256")).toString().toLatin1();
-    const auto expected =
-        packageStem(release.target, result.version, architecture) + QStringLiteral("-from-v%1.delta").arg(from);
-    if (validVersion(from) && from == QCoreApplication::applicationVersion() && name == expected && size > 0 &&
-        size < result.size && size <= UpdateDelta::maxSize && digest.size() == 64 &&
-        QByteArray::fromHex(digest).toHex() == digest)
-      result.delta = UpdateDelta{from, name, size, QByteArray::fromHex(digest)};
-  }
+  if (release.target == UpdateTarget::MacOS)
+    result.delta = selectMacDelta(metadata, result);
   return result;
 }

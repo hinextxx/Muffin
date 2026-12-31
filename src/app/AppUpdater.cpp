@@ -37,7 +37,9 @@
 #endif
 
 namespace {
-QString installerPath(const QTemporaryDir& staging) {
+QString installerPath(const QTemporaryDir& staging, bool delta = false) {
+  if (delta)
+    return staging.filePath(QStringLiteral("update.delta"));
 #ifdef Q_OS_MACOS
   return staging.filePath(QStringLiteral("update.tar.gz"));
 #else
@@ -267,7 +269,8 @@ void muffin::AppUpdater::refresh() {
   if (downloading) {
     label_->setText(tr("Downloading Muffin %1… You can continue writing.").arg(release_.version));
     progress_->setRange(0, 1000);
-    progress_->setValue(release_.size > 0 ? int(written_ * 1000 / release_.size) : 0);
+    const auto size = package_ && package_->delta ? package_->delta->size : release_.size;
+    progress_->setValue(size > 0 ? int(written_ * 1000 / size) : 0);
   } else if (state_ == State::Ready) {
 #ifdef Q_OS_MACOS
     const auto ready = tr("Muffin %1 is ready. Your documents will be checked for unsaved changes before restarting.");
@@ -349,6 +352,7 @@ void muffin::AppUpdater::download() {
     return;
   state_ = State::Downloading;
   error_.clear();
+  package_.reset();
   file_.reset();
   written_ = 0;
   refresh();
@@ -374,17 +378,22 @@ void muffin::AppUpdater::downloadInstaller() {
     fail(tr("Could not create the update download folder."));
     return;
   }
-  file_ = std::make_unique<QFile>(installerPath(*staging_));
+  const auto& delta = package_->delta;
+  file_ = std::make_unique<QFile>(installerPath(*staging_, delta.has_value()));
   if (!file_->open(QIODevice::WriteOnly)) {
     fail(tr("Could not create the update download folder."));
     return;
   }
   hash_.reset();
   written_ = 0;
-  get(release_.installer, package_->size, [this](const QByteArray&) {
+  refresh();
+  const auto url = delta ? release_.installer.resolved(QUrl(delta->fileName)) : release_.installer;
+  const auto size = delta ? delta->size : package_->size;
+  const auto digest = delta ? delta->sha256 : package_->sha256;
+  get(url, size, [this, size, digest](const QByteArray&) {
     const bool flushed = file_->flush();
     file_.reset();
-    if (!flushed || written_ != package_->size || hash_.result() != package_->sha256) {
+    if (!flushed || written_ != size || hash_.result() != digest) {
       fail(tr("The downloaded update is incomplete or has been modified. Nothing was installed."));
       return;
     }
@@ -420,6 +429,14 @@ void muffin::AppUpdater::fail(const QString& message) {
     reply->abort();
   }
   file_.reset();
+  if (package_ && package_->delta) {
+    // Retry just once using the full package from the same signed manifest.
+    // Cancellation bypasses fail(), and staging failures happen before any document prompts.
+    package_->delta.reset();
+    state_ = State::Downloading;
+    downloadInstaller();
+    return;
+  }
   state_ = State::Failed;
   error_ = message;
   refresh();
@@ -487,8 +504,8 @@ void muffin::AppUpdater::restart() {
       exitForUpdate(windows);
     }
   });
-  watcher->setFuture(
-      QtConcurrent::run(&MacUpdate::prepare, MacUpdate::installedBundle(), installerPath(*staging_), *package_));
+  watcher->setFuture(QtConcurrent::run(&MacUpdate::prepare, MacUpdate::installedBundle(),
+                                       installerPath(*staging_, package_->delta.has_value()), *package_));
 #else
   std::shared_ptr<void> packageLock;
 #ifdef Q_OS_WIN

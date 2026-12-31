@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -133,6 +134,37 @@ class PersonalReleaseTests(unittest.TestCase):
         (self.assets / f"Muffin-v{NUMBER}-linux-x64.tar.gz").unlink()
         with self.assertRaises(PublishError):
             prepare(self.assets, NUMBER, TAG, self.public)
+
+    @unittest.skipUnless(os.getenv("MUFFIN_MAC_UPDATE_TEST"), "requires the native macOS update test")
+    def test_native_delta(self):
+        native = os.environ["MUFFIN_MAC_UPDATE_TEST"]
+        previous = "0.7.2100"
+        root = self.assets.parent
+        common = os.urandom(32768)
+        old, new = root / archive_name(previous), self.assets / archive_name(NUMBER)
+        for version, archive in [(previous, old), (NUMBER, new)]:
+            bundle = root / version / "Muffin.app"
+            resources = bundle / "Contents/Resources"
+            resources.mkdir(parents=True)
+            (resources / "common").write_bytes(common)
+            (resources / "modified").write_bytes(common + version.encode())
+            (resources / ("added" if version == NUMBER else "removed")).write_bytes(b"resource")
+            subprocess.run([native, "--make-bundle", bundle, version], check=True)
+            with tarfile.open(archive, "w:gz") as target:
+                target.add(bundle, "./Muffin.app")
+        delta = root / delta_name(previous, NUMBER)
+        self.assertTrue(make_delta(old, new, previous, NUMBER, delta))
+        prepare(self.assets, NUMBER, TAG, self.public, delta=delta, previous=previous)
+        manifest = self.assets / f"Muffin-v{NUMBER}-macos-arm64.update.json"
+        installed = root / previous / "Muffin.app"
+        command = [native, "--check-delta", installed, previous, NUMBER, manifest, self.public, str(new.stat().st_size)]
+        subprocess.run(command, check=True)
+        base = installed / "Contents/Resources/modified"
+        self.assertEqual(base.read_bytes(), common + previous.encode())
+        base.write_bytes(b"wrong base")
+        result = subprocess.run(command, capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"verify, reconstruct and probe", result.stderr)
 
     def test_test_key_cannot_sign_a_real_release(self):
         self.assertNotEqual(update_public_key(PUBLIC_KEY), update_public_key(PUBLIC_KEY.with_name("update-public-key.txt")))

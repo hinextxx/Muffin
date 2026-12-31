@@ -319,6 +319,10 @@ jobs:
         run: |
           build/Release/MuffinMacUpdateTest --check-archive \
             "Muffin-$MUFFIN_RELEASE_TAG-macos-arm64.tar.gz" "$MUFFIN_RELEASE_VERSION"
+          command -v zstd || brew install zstd
+          python -m pip install -r requirements-release.txt
+          MUFFIN_MAC_UPDATE_TEST=build/Release/MuffinMacUpdateTest \
+            python scripts/test_personal_release.py PersonalReleaseTests.test_native_delta
 
       - name: Test packaged Linux input methods
         if: runner.os == 'Linux' && hashFiles('cmake/MuffinLinuxInputMethods.cmake') != ''
@@ -438,7 +442,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir "$RUNNER_TEMP/mac-delta"
-          if python scripts/macos_delta.py release-artifacts "$RUNNER_TEMP/previous-tags" "$RUNNER_TEMP/mac-delta"; then
+          if (command -v zstd || sudo apt-get install -y zstd) &&
+             python scripts/macos_delta.py release-artifacts "$RUNNER_TEMP/previous-tags" "$RUNNER_TEMP/mac-delta"; then
             if compgen -G "$RUNNER_TEMP/mac-delta/*.delta" > /dev/null; then
               echo "MAC_DELTA_DIR=$RUNNER_TEMP/mac-delta" >> "$GITHUB_ENV"
             fi

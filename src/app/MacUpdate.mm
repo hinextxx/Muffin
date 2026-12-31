@@ -109,21 +109,26 @@ std::shared_ptr<muffin::MacUpdate> muffin::MacUpdate::prepare(const QString& bun
       qWarning("Mac update: could not create the staging directory");
       return {};
     }
-    // Rehash on restart and pass the same open descriptor to tar, even if
-    // the pathname is replaced while the user has a pending download.
-    QFile input(archive);
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!input.open(QIODevice::ReadOnly) || input.size() != package.size || !hash.addData(&input) ||
-        hash.result() != package.sha256 || !input.seek(0)) {
-      qWarning("Mac update: could not read or verify the archive");
-      return {};
-    }
     const auto path = update->staging_.filePath(QStringLiteral("Muffin.app"));
-    if (!runTool(QStringLiteral("/usr/bin/tar"),
-                 {QStringLiteral("-xzf"), QStringLiteral("-"), QStringLiteral("-C"), update->staging_.path(),
-                  QStringLiteral("./Muffin.app")},
-                 120000, input.handle()))
-      return {};
+    if (package.delta) {
+      if (!applyDelta(bundle, archive, path, package))
+        return {};
+    } else {
+      // Rehash on restart and pass the same open descriptor to tar, even if
+      // the pathname is replaced while the user has a pending download.
+      QFile input(archive);
+      QCryptographicHash hash(QCryptographicHash::Sha256);
+      if (!input.open(QIODevice::ReadOnly) || input.size() != package.size || !hash.addData(&input) ||
+          hash.result() != package.sha256 || !input.seek(0)) {
+        qWarning("Mac update: could not read or verify the archive");
+        return {};
+      }
+      if (!runTool(QStringLiteral("/usr/bin/tar"),
+                   {QStringLiteral("-xzf"), QStringLiteral("-"), QStringLiteral("-C"), update->staging_.path(),
+                    QStringLiteral("./Muffin.app")},
+                   120000, input.handle()))
+        return {};
+    }
     if (QFileInfo(path).isSymLink() || !matchesBundle(path, package.version)) {
       qWarning("Mac update: staged bundle does not match the expected app and version");
       return {};

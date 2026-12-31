@@ -140,6 +140,7 @@ class HttpFixture {
 public:
   QTcpServer server;
   QByteArray response;
+  QByteArray deltaResponse;
   QByteArray lastRequest;
   int requests = 0;
   explicit HttpFixture(QByteArray body, int status = 200, int declared = -1, QByteArray headers = {}) {
@@ -155,7 +156,7 @@ public:
         if (!lastRequest.contains("\r\n\r\n"))
           return;
         ++requests;
-        socket->write(response);
+        socket->write(lastRequest.startsWith("GET /patch.delta ") ? deltaResponse : response);
         socket->disconnectFromHost();
       });
       QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
@@ -357,6 +358,50 @@ struct AppUpdaterTestAccess {
     }
   }
 
+#ifdef Q_OS_MACOS
+  static void deltaDownloads() {
+    const QByteArray full("complete-package");
+    const QByteArray patch("patch");
+    for (const auto scenario : {"success", "hash", "missing", "stage", "cancel", "both-fail"}) {
+      const QByteArray test(scenario);
+      HttpFixture server(full, test == "both-fail" ? 404 : 200);
+      server.deltaResponse = HttpFixture(patch, test == "missing" ? 404 : 200).response;
+      AppUpdater updater;
+      updater.release_ = {"9.8.7", {}, server.url(), {}, full.size(), UpdateTarget::MacOS};
+      updater.package_ =
+          UpdatePackage{"9.8.7", "arm64", {}, full.size(), QCryptographicHash::hash(full, QCryptographicHash::Sha256)};
+      const bool corrupt = test == "hash" || test == "both-fail";
+      updater.package_->delta =
+          UpdateDelta{"1.0.0", "patch.delta", patch.size(),
+                      QCryptographicHash::hash(corrupt ? full : patch, QCryptographicHash::Sha256)};
+      updater.state_ = AppUpdater::State::Downloading;
+      updater.downloadInstaller();
+      if (test == "cancel") {
+        updater.cancel();
+        require(updater.state_ == AppUpdater::State::Available && !updater.reply_ && !updater.staging_,
+                "canceling a delta does not start a full download");
+        continue;
+      }
+      waitUntil([&] { return updater.state_ != AppUpdater::State::Downloading; });
+      if (test == "stage") {
+        require(updater.state_ == AppUpdater::State::Ready && updater.package_->delta, "delta verified before staging");
+        updater.state_ = AppUpdater::State::Preparing;
+        updater.fail("invalid base");
+        waitUntil([&] { return updater.state_ != AppUpdater::State::Downloading; });
+      }
+      const bool delta = test == "success";
+      require(server.requests == (delta ? 1 : 2) &&
+                  server.lastRequest.startsWith(delta ? "GET /patch.delta " : "GET /update ") &&
+                  updater.package_->delta.has_value() == delta,
+              "a failed delta falls back once to the original full URL");
+      require(updater.state_ == (test == "both-fail" ? AppUpdater::State::Failed : AppUpdater::State::Ready),
+              "only a verified download becomes ready");
+      if (updater.dialog_)
+        delete updater.dialog_.data();
+    }
+  }
+#endif
+
   static void downloads() {
     const QByteArray body(128 * 1024, 'x');
     for (int scenario = 0; scenario != 4; ++scenario) {
@@ -432,5 +477,8 @@ void runWindowsUpdateTests() {
   runTest("signatureValidation", signatureValidation);
 #endif
   runTest("downloads", muffin::AppUpdaterTestAccess::downloads);
+#ifdef Q_OS_MACOS
+  runTest("deltaDownloads", muffin::AppUpdaterTestAccess::deltaDownloads);
+#endif
   runTest("handoffExit", muffin::AppUpdaterTestAccess::handoffExit);
 }

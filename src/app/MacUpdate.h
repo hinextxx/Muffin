@@ -6,7 +6,7 @@
 
 namespace muffin {
 
-// Stage only the .app from the signed archive, on the installation volume.
+// Stage the verified .app on the installation volume before exchanging bundles.
 class MacUpdate {
 public:
   static bool verifySignature(const QByteArray& payload, const QByteArray& signature, const QByteArray& publicKey);
@@ -17,6 +17,8 @@ public:
   bool installAndRelaunch();
 
 private:
+  static bool applyDelta(const QString& bundle, const QString& patch, const QString& destination,
+                         const UpdatePackage& package);
   explicit MacUpdate(const QString& bundle);
   QString bundle_;
   QTemporaryDir staging_;

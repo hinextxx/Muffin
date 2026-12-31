@@ -37,6 +37,8 @@ class MuffinDependencies(ConanFile):
             self.options["icu/*"].data_packaging = "static"
 
     def requirements(self):
+        if self.settings.os == "Macos":
+            self.requires("zstd/1.5.7")
         self.requires("qt/6.11.1")
         # Qt's recipe pins 10.42. Use one PCRE2 version throughout the graph,
         # including Qt/GLib and Muffin's native workspace matcher.

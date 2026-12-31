@@ -5,6 +5,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
@@ -105,6 +106,27 @@ void stageDistribution(const QString& archive, const QString& version) {
   require(update != nullptr, "stage and launch the packaged Mac distribution");
 }
 
+// Exercise the publisher's wire format with an ephemeral test key. Never swap the supplied app.
+void stageDelta(const QStringList& args) {
+  const auto installed = args.at(2);
+  const auto previous = args.at(3);
+  UpdateRelease release{args.at(4), {}, {}, {}, args.at(7).toLongLong(), UpdateTarget::MacOS};
+  QFile manifest(args.at(5)), key(args.at(6));
+  require(manifest.open(QIODevice::ReadOnly) && key.open(QIODevice::ReadOnly), "open signed delta test inputs");
+  const auto envelope = manifest.readAll();
+  const auto publicKey = QByteArray::fromHex(key.readAll());
+  QCoreApplication::setApplicationVersion("0.0.0");
+  const auto skipped = UpdatePackage::verify(envelope, release, "arm64", publicKey);
+  require(skipped && !skipped->delta, "skipping a version retains only the full signed download");
+  QCoreApplication::setApplicationVersion(previous);
+  auto package = UpdatePackage::verify(envelope, release, "arm64", publicKey);
+  require(package && package->delta, "exact base selects the signed delta");
+  const auto patch = QFileInfo(manifest).dir().filePath(package->delta->fileName);
+  require(MacUpdate::prepare(installed, patch, *package) != nullptr, "verify, reconstruct and probe the updated app");
+  package->delta->sha256[0] ^= 1;
+  require(!MacUpdate::prepare(installed, patch, *package), "recheck delta digest before reconstruction");
+}
+
 void bundleExchange() {
   QTemporaryDir root;
   require(root.isValid(), "create isolated update directory");
@@ -145,6 +167,14 @@ void bundleExchange() {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
+  if (argc == 4 && app.arguments().at(1) == "--make-bundle") {
+    makeBundle(app.arguments().at(2), app.arguments().at(3));
+    return 0;
+  }
+  if (argc == 8 && app.arguments().at(1) == "--check-delta") {
+    stageDelta(app.arguments());
+    return 0;
+  }
   if (argc == 4 && app.arguments().at(1) == "--check-archive") {
     stageDistribution(app.arguments().at(2), app.arguments().at(3));
     return 0;

@@ -19,12 +19,21 @@ struct UpdateRelease {
   UpdateTarget target = UpdateTarget::Windows;
 };
 
+struct UpdateDelta {
+  static constexpr qint64 maxSize = 64 * 1024 * 1024;
+  QString fromVersion;
+  QString fileName;
+  qint64 size = 0;
+  QByteArray sha256;
+};
+
 struct UpdatePackage {
   QString version;
   QString architecture;
   QString fileName;
   qint64 size = 0;
   QByteArray sha256;
+  std::optional<UpdateDelta> delta = std::nullopt;
 
   static QString architectureName();
   static std::optional<UpdateRelease> release(const QJsonObject& json, const QString& architecture,

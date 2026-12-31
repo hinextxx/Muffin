@@ -1,6 +1,7 @@
 #include "app/UpdatePackage.h"
 #include "UpdateTrust.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -166,5 +167,19 @@ std::optional<muffin::UpdatePackage> muffin::UpdatePackage::verify(const QByteAr
       result.size <= 0 || result.size > kMaxInstallerSize || hash.size() != 64 || result.sha256.toHex() != hash ||
       result.fileName != packageStem(release.target, result.version, architecture) + packageSuffix(release.target))
     return std::nullopt;
+  // A delta is optional. Keep the verified full package for older installations and retries.
+  if (release.target == UpdateTarget::MacOS && metadata.contains(QStringLiteral("delta"))) {
+    const auto object = metadata.value(QStringLiteral("delta")).toObject();
+    const auto from = object.value(QStringLiteral("fromVersion")).toString();
+    const auto name = object.value(QStringLiteral("fileName")).toString();
+    const auto size = object.value(QStringLiteral("size")).toInteger();
+    const auto digest = object.value(QStringLiteral("sha256")).toString().toLatin1();
+    const auto expected =
+        packageStem(release.target, result.version, architecture) + QStringLiteral("-from-v%1.delta").arg(from);
+    if (validVersion(from) && from == QCoreApplication::applicationVersion() && name == expected && size > 0 &&
+        size < result.size && size <= UpdateDelta::maxSize && digest.size() == 64 &&
+        QByteArray::fromHex(digest).toHex() == digest)
+      result.delta = UpdateDelta{from, name, size, QByteArray::fromHex(digest)};
+  }
   return result;
 }

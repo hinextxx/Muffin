@@ -2123,6 +2123,11 @@ Make it your default editor now?</source>
         <translation>전역 이미지 설정...</translation>
     </message>
     <message>
+        <location filename="../src/app/CommandDeclarations.cpp" line="1413"/>
+        <source>Normalize Chinese Text Spacing</source>
+        <translation>중국어와 영숫자 사이의 간격 정리</translation>
+    </message>
+    <message>
         <location filename="../src/app/CommandDeclarations.cpp" line="1415"/>
         <source>Clear Style</source>
         <translation>스타일 지우기</translation>
@@ -5197,6 +5202,16 @@ Files edited afterward or containing unsaved changes will be skipped.</source>
         <translation>파일 관리자나 명령줄에서 연 파일은 기존 Muffin 창에서 열립니다. 새 창에서 열려면 이 옵션을 끄세요.</translation>
     </message>
     <message>
+        <location filename="../src/app/PrefsFilesPage.cpp" line="463"/>
+        <source>Remember the reading position for each file</source>
+        <translation>파일별로 마지막으로 읽은 위치 기억하기</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsFilesPage.cpp" line="465"/>
+        <source>Applies even when starting fresh. Turning this off clears saved reading positions.</source>
+        <translation>‘항상 새로 시작’을 선택해도 적용됩니다. 이 옵션을 끄면 저장된 읽기 위치가 모두 삭제됩니다.</translation>
+    </message>
+    <message>
         <location filename="../src/app/PrefsFilesPage.cpp" line="471"/>
         <source>Always start fresh</source>
         <translation>항상 새로 시작</translation>
@@ -5748,6 +5763,21 @@ Files edited afterward or containing unsaved changes will be skipped.</source>
         <location filename="../src/app/PrefsMarkdownPage.cpp" line="309"/>
         <source>Remap Unicode Punctuation on Parse</source>
         <translation>파싱 시 유니코드 문장 부호 재매핑</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="311"/>
+        <source>Chinese Text Spacing</source>
+        <translation>중국어와 영숫자 사이의 간격</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="312"/>
+        <source>Automatically insert spaces between Chinese and English</source>
+        <translation>중국어와 영문 사이에 자동으로 공백 삽입</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="313"/>
+        <source>Automatically insert spaces between Chinese and numbers</source>
+        <translation>중국어와 숫자 사이에 자동으로 공백 삽입</translation>
     </message>
     <message>
         <source>Allow and convert Unicode punctuation when parsing Markdown</source>

@@ -2108,6 +2108,11 @@ Make it your default editor now?</source>
         <translation>全局图片设置...</translation>
     </message>
     <message>
+        <location filename="../src/app/CommandDeclarations.cpp" line="1413"/>
+        <source>Normalize Chinese Text Spacing</source>
+        <translation>规范中西文间距</translation>
+    </message>
+    <message>
         <location filename="../src/app/CommandDeclarations.cpp" line="1415"/>
         <source>Clear Style</source>
         <translation>清除样式</translation>
@@ -5219,6 +5224,16 @@ Files edited afterward or containing unsaved changes will be skipped.</source>
         <translation>从文件管理器或命令行打开的文件会使用现有的 Muffin 窗口。关闭此选项可在新窗口中打开文件。</translation>
     </message>
     <message>
+        <location filename="../src/app/PrefsFilesPage.cpp" line="463"/>
+        <source>Remember the reading position for each file</source>
+        <translation>记住每个文件的阅读位置</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsFilesPage.cpp" line="465"/>
+        <source>Applies even when starting fresh. Turning this off clears saved reading positions.</source>
+        <translation>选择“始终全新开始”时也有效。关闭此选项会清除已保存的阅读位置。</translation>
+    </message>
+    <message>
         <location filename="../src/app/PrefsFilesPage.cpp" line="471"/>
         <source>Always start fresh</source>
         <translation>始终全新开始</translation>
@@ -5770,6 +5785,21 @@ Files edited afterward or containing unsaved changes will be skipped.</source>
         <location filename="../src/app/PrefsMarkdownPage.cpp" line="309"/>
         <source>Remap Unicode Punctuation on Parse</source>
         <translation>解析时重映射 Unicode 标点</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="311"/>
+        <source>Chinese Text Spacing</source>
+        <translation>中西文排版</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="312"/>
+        <source>Automatically insert spaces between Chinese and English</source>
+        <translation>自动在中文与英文之间添加空格</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="313"/>
+        <source>Automatically insert spaces between Chinese and numbers</source>
+        <translation>自动在中文与数字之间添加空格</translation>
     </message>
     <message>
         <source>Allow and convert Unicode punctuation when parsing Markdown</source>

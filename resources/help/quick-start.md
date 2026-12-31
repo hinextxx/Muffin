@@ -6,6 +6,7 @@ Welcome to **Muffin**, a fast, native Markdown editor built with C++ and Qt.
 
 - Choose **File → New** for a blank document, or **File → Open** to open an existing `.md` file.
 - **File → Open Folder** opens a folder in the sidebar so you can browse and switch files.
+- **Preferences → Files → Remember the reading position for each file** is on by default. Close a tab or window and reopen the same file to continue reading, even with **Always start fresh**. Muffin keeps up to 128 positions on this device. If the file size or modification time has changed, it opens at the top. Turning this option off clears these positions and leaves session restore unchanged.
 - **File → Reopen Closed File** (`Ctrl+Shift+T`, `⌘+Shift+T` on macOS) reopens the most recently closed file, including its editing mode, selection and reading position. Each window remembers up to 32 closed files until it exits. Reopening reads the latest disk content; discarded unsaved changes are not restored.
 - **Preferences → Files → Open files in tabs by default** is enabled by default. Files opened from the file manager or command line use tabs in the existing window; turn it off to open a new window instead. **Open in New Window** and the command-line `--new-window` option explicitly request a separate window.
 
@@ -20,6 +21,10 @@ Drag the divider to resize the panes while retaining your reading position. The 
 In source and split views, **Focus Mode** dims other source lines and **Typewriter Mode** follows the source caret's visual row. The preview stays fully visible and follows only the scrolling policy. Returning to rendered editing restores these modes there. The cursor-centering preference also applies to source editing.
 
 ## Write your first document
+
+In **Preferences → Markdown → Chinese Text Spacing**, you can enable automatic spacing between Chinese characters and English letters or numbers independently. Both options are off by default. When enabled, typing or pasting prose adds spaces while preserving code, links and formulas.
+
+Choose **Format → Normalize Chinese Text Spacing** to apply both rules to the selection or, with no selection, the whole document. You can undo the operation in one step.
 
 Type Markdown and it is formatted instantly. A few essentials:
 

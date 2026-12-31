@@ -1154,6 +1154,8 @@ add_executable(Muffin
   src/app/MainWindowNoteLinks.cpp
   src/app/MainWindowFind.cpp
   src/app/MainWindowTabs.cpp
+  src/app/ReadingPositionHistory.cpp
+  src/app/ReadingPositionHistory.h
   src/app/MainWindowSearch.cpp
   src/app/PreferencesDialog.cpp
   src/app/PreferencesDialog.h
@@ -1370,6 +1372,8 @@ set(MUFFIN_UI_SOURCES
   src/editor/WordBoundary.h
   src/editor/InputControllerAutoPair.cpp
   src/editor/InputControllerSmartPunct.cpp
+  src/editor/ProseSpacing.cpp
+  src/editor/ProseSpacing.h
   src/editor/InputControllerEmoji.cpp
   src/editor/InputControllerRemoval.cpp
   src/editor/InputControllerEdit.cpp

@@ -11,6 +11,7 @@
 #include "app/FileOpenConfirmation.h"
 #include "app/FileOpenProtection.h"
 #include "app/PrefsFilesPage.h"
+#include "app/PrefsMarkdownPage.h"
 #include "app/PreferencesDialog.h"
 #include "app/PrefsExportPage.h"
 #include "app/PrefsShortcutsPage.h"
@@ -21,6 +22,7 @@
 #include "editor/ShortcutSettings.h"
 #include "editor/EditorView.h"
 #include "editor/FindBarWidget.h"
+#include "editor/ProseSpacing.h"
 #include "editor/SourceEditorWidget.h"
 #include "editor/VirtualSourceEdit.h"
 #include "render/BlockLayout.h"
@@ -1556,6 +1558,175 @@ void shortcutPreferencesFollowThemeAndConfirmReset() {
     require(commands->topLevelItemCount() == 0 && !sequence->isEnabled() && !apply->isEnabled(),
             "empty search cannot modify an unrelated command");
     filter->clear();
+  }
+}
+
+void chineseSpacingPreferencesAndInput() {
+  SettingsOverride english(prose_spacing::kEnglish, false);
+  SettingsOverride digits(prose_spacing::kDigits, false);
+  QSettings().remove(QLatin1String(prose_spacing::kEnglish));
+  QSettings().remove(QLatin1String(prose_spacing::kDigits));
+  PrefsMarkdownPage page;
+  auto find = [&](const QString& label) {
+    for (auto* option : page.findChildren<QCheckBox*>())
+      if (option->text() == label)
+        return option;
+    return static_cast<QCheckBox*>(nullptr);
+  };
+  auto* letters = find("Automatically insert spaces between Chinese and English");
+  auto* numbers = find("Automatically insert spaces between Chinese and numbers");
+  require(letters && numbers && !letters->isChecked() && !numbers->isChecked(), "both spacing rules are opt-in");
+  DocumentSession session;
+  const auto check = [&](QString input, const QString& expected) {
+    prose_spacing::prepareInput(session, 0, 0, input);
+    require(input == expected, "spacing preference mismatch: " + input);
+  };
+  check("中文ABC测试3次", "中文ABC测试3次");
+  letters->setChecked(true);
+  check("中文ABC测试3次", "中文 ABC 测试3次");
+  letters->setChecked(false);
+  numbers->setChecked(true);
+  check("中文ABC测试3次", "中文ABC测试 3 次");
+  letters->setChecked(true);
+  check("用Python3开发Qt6.8应用，𠀀A中!🙂", "用 Python3 开发 Qt6.8 应用，𠀀 A 中!🙂");
+  check("中文  ABC  测试\t3\n次", "中文  ABC  测试\t3\n次");
+  check("打开[链接Test](https://example.com/路径A)支持Qt6", "打开[链接Test](https://example.com/路径A)支持 Qt6");
+  check("这是<code>中文A</code>或<a href=\"url\">中文B</a>和中文C",
+        "这是<code>中文A</code>或<a href=\"url\">中文B</a>和中文 C");
+  check("文档A/章节B.md，版本V2", "文档A/章节B.md，版本 V2");
+  check("    变量ABC", "    变量ABC");
+  check("```\n中文Code\n```\n中文A", "```\n中文Code\n```\n中文 A");
+  check("内容A<a href=\"url\">中文B<code>中文C</code>中文D</a>",
+        "内容 A<a href=\"url\">中文B<code>中文C</code>中文D</a>");
+
+  for (auto mode : {DocumentViewMode::Rendered, DocumentViewMode::Source, DocumentViewMode::Split}) {
+    Fixture f;
+    auto* tab = f.open(f.file("input.md", "甲乙\n"));
+    const bool source = mode != DocumentViewMode::Rendered;
+    if (source)
+      action(f.window, mode == DocumentViewMode::Source ? "Source Code Mode" : "Source and Preview")->trigger();
+    auto* input = source ? static_cast<QWidget*>(tab->editor->findChild<VirtualSourceEdit*>())
+                         : static_cast<QWidget*>(tab->renderView);
+    const auto text = [&] { return tab->session.markdownText().toString(); };
+    if (source)
+      tab->editor->setCursorPosition(1);
+    else
+      tab->editorController.setCursorForSourceOffset(1);
+    QInputMethodEvent composing("ying", {});
+    QApplication::sendEvent(input, &composing);
+    require(text() == "甲乙\n", "IME preedit leaves source alone");
+    QInputMethodEvent commit;
+    commit.setCommitString("Qt");
+    QApplication::sendEvent(input, &commit);
+    require(text() == "甲 Qt 乙\n", "IME commit separates both sides: " + text());
+    tab->backend->undo();
+    require(text() == "甲乙\n", "one undo removes both separators and the input");
+    tab->backend->redo();
+    QTest::keyClick(input, Qt::Key_6);
+    require(text() == "甲 Qt6 乙\n", "caret stays before the auto-inserted right separator: " + text());
+    QTest::keyClick(input, Qt::Key_Delete);
+    require(text() == "甲 Qt6乙\n", "explicit deletion is respected");
+    QApplication::clipboard()->setText("用Muffin和`中文A`");
+    tab->backend->paste();
+    require(text() == "甲 Qt6 用 Muffin 和`中文A`乙\n", "paste spaces only the new prose: " + text());
+    tab->backend->undo();
+    require(text() == "甲 Qt6乙\n", "paste and spacing share one undo step");
+    if (source)
+      tab->editor->setSelection(2, 5);
+    else
+      tab->editorController.selectSourceRange(2, 5);
+    QInputMethodEvent replace;
+    replace.setCommitString("Python3");
+    QApplication::sendEvent(input, &replace);
+    require(text() == "甲 Python3 乙\n", "replacement checks the untouched right boundary: " + text());
+  }
+}
+
+void chineseSpacingProtectsMarkdown() {
+  SettingsOverride english(prose_spacing::kEnglish, true);
+  SettingsOverride digits(prose_spacing::kDigits, true);
+  const QString markdown = QStringLiteral(
+      "---\ntitle: 中文ABC\n---\n\n# 标题H1\n\n- 测试**粗体Bold**和`代码A1`\n\n"
+      "[中文Link](https://example.com/路径A) ![图片Alt](图A.png) $变量x1$ <span title=\"中文A\">内容Test</span>\n\n"
+      "https://example.com/网页B user@中文A.cn C:\\中文Ab\\图3.png\n\n"
+      "```cpp\n代码ABC\n```\n\n$$\n公式x1\n$$\n\n[中文ID]: https://example.com/中文A\n\n"
+      "| 列1 | 列2 |\n| --- | --- |\n| 中文ABC | `代码ABC` |\n");
+  QString expected = markdown;
+  expected.replace("标题H1", "标题 H1").replace("粗体Bold", "粗体 Bold").replace("内容Test", "内容 Test");
+  expected.replace("列1", "列 1").replace("列2", "列 2").replace("| 中文ABC", "| 中文 ABC");
+  Fixture f;
+  auto* tab = f.current();
+  require(tab->editorController.inputController().insertText(markdown, false), "paste mixed Markdown into empty file");
+  require(tab->session.markdownText().toString() == expected,
+          "paste preserves protected Markdown: " + tab->session.markdownText().toString());
+  const auto& session = tab->session;
+  for (const auto& token :
+       QStringList{"代码A1", "中文Link", "图片Alt", "变量x1", "网页B", "代码ABC", "公式x1", "中文ID"}) {
+    const auto pos = expected.indexOf(token) + 1;
+    QString input = "Qt测试";
+    prose_spacing::prepareInput(session, pos, pos, input);
+    require(input == "Qt测试", "preserve input within " + token);
+  }
+  for (const auto& prefix :
+       QStringList{"```cpp\n变量", "    变量", "[标签", "[链接](https://example.com/目录", "正文`代码", "$变量"}) {
+    DocumentSession editing;
+    editing.setMarkdownText(prefix, false);
+    QString input = "A";
+    prose_spacing::prepareInput(editing, prefix.size(), prefix.size(), input);
+    require(input == "A", "typing within incomplete syntax: " + prefix);
+  }
+  auto* table = f.open(f.file("spacing-table.md", "| 列 | 字段 |\n| --- | --- |\n| 值 | 数字 |\n"));
+  table->editorController.setCursorForSourceOffset(table->session.markdownText().toString().indexOf("值") + 1);
+  require(table->editorController.inputController().insertText("Qt6"), "table text insertion");
+  require(table->session.markdownText().toString().contains("| 值 Qt6 | 数字 |"),
+          "spacing respects cell boundaries: " + table->session.markdownText().toString());
+  SettingsOverride brackets("editor/matchBrackets", true);
+  auto* wrap = f.open(f.file("spacing-wrap.md", "中文ABC\n"));
+  wrap->editorController.selectSourceRange(0, 5);
+  require(wrap->editorController.inputController().insertText("(") &&
+              wrap->session.markdownText().toString() == "(中文ABC)\n",
+          "wrapping an existing selection preserves its contents");
+}
+
+void chineseSpacingCommand() {
+  SettingsOverride english(prose_spacing::kEnglish, false);
+  SettingsOverride digits(prose_spacing::kDigits, false);
+  for (auto mode : {DocumentViewMode::Rendered, DocumentViewMode::Source, DocumentViewMode::Split}) {
+    Fixture f;
+    const QString original = QStringLiteral("第一A段\n\n第二B段3次 `代码A` [链接ABC](url)\n");
+    auto* tab = f.open(f.file("manual.md", original));
+    const bool source = mode != DocumentViewMode::Rendered;
+    if (source)
+      action(f.window, mode == DocumentViewMode::Source ? "Source Code Mode" : "Source and Preview")->trigger();
+    auto* normalize = action(f.window, "Normalize Chinese Text Spacing");
+    const auto expect = [&](const QString& expected) {
+      waitUntil([&] { return !tab->session.isBatchPending() && !tab->renderView->isLayoutPending(); },
+                "manual spacing completes");
+      require(tab->session.markdownText().toString() == expected,
+              "manual spacing mismatch: " + tab->session.markdownText().toString());
+    };
+    const auto start = original.indexOf("第二");
+    if (source)
+      tab->editor->setSelection(start + 6, start);
+    else
+      tab->editorController.selectSourceRange(start, start + 6);
+    normalize->trigger();
+    QString part = original;
+    part.replace("第二B段3次", "第二 B 段 3 次");
+    expect(part);
+    tab->backend->undo();
+    expect(original);
+    if (source)
+      tab->editor->setCursorPosition(0);
+    else
+      tab->editorController.setCursorForSourceOffset(0);
+    normalize->trigger();
+    const auto all = part.replace("第一A段", "第一 A 段");
+    expect(all);
+    normalize->trigger();
+    expect(all);
+    tab->backend->undo();
+    expect(original);
   }
 }
 
@@ -5243,7 +5414,7 @@ void waitForRestoredView(DocumentTab* document) {
 }
 
 void requireReadingPosition(DocumentTab* document, const ViewportPosition& expected) {
-  if (document->backend->isSourceMode()) {
+  if (document->viewMode() == DocumentViewMode::Source) {
     const auto actual = document->editor->viewportPosition();
     require(actual.sourceOffset == expected.sourceOffset && qAbs(actual.screenOffset - expected.screenOffset) <= 2,
             "source reading anchor and screen offset survive restart independently of the caret");
@@ -5254,8 +5425,157 @@ void requireReadingPosition(DocumentTab* document, const ViewportPosition& expec
     const qreal y = expected.textAnchor ? hit.cursorRect.top() : document->renderView->nodeRect(node->id()).top();
     const qreal actual = document->renderView->mapDocumentToViewport(QPointF(0, y)).y();
     require(qAbs(actual - expected.screenOffset) <= 2,
-            "rendered source anchor stays at its saved screen offset after reparse or rewrap");
+            QStringLiteral("rendered anchor %1 stays at its saved screen offset after rewrap (expected %2, got %3)")
+                .arg(expected.sourceOffset)
+                .arg(expected.screenOffset)
+                .arg(actual));
   }
+}
+
+void directOpenRestoresReadingPositionWithoutSession() {
+  SettingsOverride startup("files/startupBehavior", 0);
+  SettingsOverride session("session/window", QVariantMap{});
+  Fixture original;
+  const auto text = readingFixtureText();
+  const auto path = original.file("reading.md", text);
+  auto* document = original.open(path);
+  const auto target = text.indexOf("Paragraph 130 ");
+  document->renderView->scrollToNode(document->session.document().topLevelBlockAtOffset(target)->id());
+  document->renderView->verticalScrollBar()->setValue(document->renderView->verticalScrollBar()->value() + 41);
+  QApplication::processEvents();
+  const auto position = document->renderView->viewportPosition();
+  require(!position.atStart && position.sourceOffset > 0, "fixture is scrolled well into the file");
+  require(original.window.close(), "close the window at the reading position");
+
+  Fixture fresh;
+  fresh.window.restoreStartupFile();
+  require(fresh.current()->session.filePath().isEmpty(), "starting fresh still opens a blank document");
+  require(fresh.window.close(), "an intervening blank session closes");
+
+  for (int behavior : {0, 1}) {
+    QSettings().setValue("files/startupBehavior", behavior);
+    MainWindow window;
+    window.resize(760, 620);
+    require(window.openFile(path), "explicit file launch before the first show");
+    window.show();
+    auto* tabs = window.findChild<QTabWidget*>("DocumentTabs");
+    auto* reopened = static_cast<DocumentTab*>(tabs->currentWidget());
+    waitForRestoredView(reopened);
+    requireReadingPosition(reopened, position);
+    require(tabs->count() == 1 && !reopened->session.document().isModified() && !reopened->editorController.canUndo(),
+            "direct open restores only this file and never edits it");
+    require(window.close(), "close after direct open");
+  }
+}
+
+void fileReadingPositionFollowsPathAndRevision() {
+  SettingsOverride session("session/window", QVariantMap{});
+  SettingsOverride recentFiles("files/recordHistory", false);
+  Fixture f;
+  const auto text = readingFixtureText();
+  const auto path = f.file("reading.md", text);
+  require(QDir(f.directory.path()).mkdir("other"), "create a second directory");
+  const auto other = f.file("other/reading.md", text);
+  auto* document = f.open(path);
+  auto* bar = document->renderView->verticalScrollBar();
+  bar->setValue(bar->maximum() / 2);
+  QApplication::processEvents();
+  const auto position = document->renderView->viewportPosition();
+  require(!position.atStart, "scroll before closing just the tab");
+  f.close(document);
+
+  auto* second = f.open(other);
+  waitForRestoredView(second);
+  require(second->renderView->viewportPosition().atStart, "matching filenames in different folders are independent");
+  second->renderView->verticalScrollBar()->setValue(800);
+  f.close(second);
+  document = f.open(path);
+  waitForRestoredView(document);
+  requireReadingPosition(document, position);
+  document->renderView->verticalScrollBar()->setValue(0);
+  require(f.open(path) == document && document->renderView->viewportPosition().atStart,
+          "opening a live tab never replays an older position");
+  f.close(document);
+  document = f.open(path);
+  waitForRestoredView(document);
+  require(document->renderView->viewportPosition().atStart, "returning to the top forgets the old position");
+
+  f.file("other/reading.md", "New beginning\n\n" + text);
+  second = f.open(other);
+  waitForRestoredView(second);
+  require(second->renderView->viewportPosition().atStart, "a replaced file does not inherit stale offsets");
+}
+
+void fileReadingPositionPreferenceClearsHistory() {
+  SettingsOverride enabled("files/rememberReadingPosition", true);
+  SettingsOverride session("session/window", QVariantMap{});
+  QSettings().remove("files/rememberReadingPosition");
+  PrefsFilesPage page;
+  auto* check = page.findChild<QCheckBox*>("rememberReadingPosition");
+  require(check && check->isChecked(), "reading position history defaults to enabled");
+  Fixture f;
+  const auto path = f.file("opt-out.md", readingFixtureText());
+  for (bool remember : {true, false}) {
+    check->setChecked(remember);
+    auto* document = f.open(path);
+    waitForRestoredView(document);
+    document->renderView->verticalScrollBar()->setValue(900);
+    require(!document->renderView->viewportPosition().atStart, "reading position is away from the top");
+    f.close(document);
+    check->setChecked(false);
+    check->setChecked(true);
+    document = f.open(path);
+    waitForRestoredView(document);
+    require(document->renderView->viewportPosition().atStart,
+            "opting out clears existing positions and prevents new records while disabled");
+    f.close(document);
+  }
+}
+
+void fileReadingPositionRestoresPanesWithoutChangingMode() {
+  SettingsOverride session("session/window", QVariantMap{});
+  Fixture f;
+  const auto text = readingFixtureText();
+  const auto path = f.file("split.md", text);
+  auto* document = f.open(path);
+  action(f.window, "Source and Preview")->trigger();
+  document->setSynchronizedScrolling(false);
+  QApplication::processEvents();
+  waitUntil([&] { return !document->renderView->isLayoutPending(); }, "split preview ready to scroll");
+  document->editor->setCursorPosition(text.indexOf("Paragraph 120 "));
+  document->editor->centerCursor();
+  document->renderView->verticalScrollBar()->setValue(1200);
+  QApplication::processEvents();
+  waitUntil([&] { return !document->renderView->isLayoutPending(); }, "preview shows the requested passage");
+  const auto source = document->editor->viewportPosition();
+  const auto preview = document->renderView->viewportPosition();
+  const auto previewWidth = document->renderView->viewport()->width();
+  require(source.sourceOffset > preview.sourceOffset && !preview.atStart, "split panes show different passages");
+  requireReadingPosition(document, preview);
+  f.close(document);
+
+  require(f.current()->viewMode() == DocumentViewMode::Split, "the blank tab inherits split mode");
+  f.current()->setSynchronizedScrolling(false);
+  document = f.open(path);
+  waitForRestoredView(document);
+  // Showing a scrollbar can trigger a second rewrap after layoutReady.
+  waitUntil(
+      [&] {
+        return !document->renderView->isLayoutPending() && document->renderView->viewport()->width() == previewWidth;
+      },
+      "restored preview has its final width");
+  require(document->editor->viewportPosition().sourceOffset == source.sourceOffset &&
+              document->editor->cursorPosition() == 0,
+          "the source pane restores the reading position without its old caret");
+  requireReadingPosition(document, preview);
+  f.close(document);
+
+  action(f.window, "Source and Preview")->trigger();
+  document = f.open(path);
+  waitForRestoredView(document);
+  require(document->viewMode() == DocumentViewMode::Rendered && !document->editorController.selection().hasCursor(),
+          "a normal open keeps the new mode and no previous selection");
+  requireReadingPosition(document, source);
 }
 
 void sessionRestoresSelectionsModesAndIndependentReadingPositions() {
@@ -5644,6 +5964,10 @@ int main(int argc, char** argv) {
     return 0;
   }
   const auto runSessionViewTests = [] {
+    runTest("directOpenRestoresReadingPositionWithoutSession", directOpenRestoresReadingPositionWithoutSession);
+    runTest("fileReadingPositionFollowsPathAndRevision", fileReadingPositionFollowsPathAndRevision);
+    runTest("fileReadingPositionPreferenceClearsHistory", fileReadingPositionPreferenceClearsHistory);
+    runTest("fileReadingPositionRestoresPanesWithoutChangingMode", fileReadingPositionRestoresPanesWithoutChangingMode);
     runTest("sessionRestoresSelectionsModesAndIndependentReadingPositions",
             sessionRestoresSelectionsModesAndIndependentReadingPositions);
     runTest("sessionViewRestorationWaitsForShowAndBoundsChangedFiles",
@@ -5656,6 +5980,11 @@ int main(int argc, char** argv) {
     runSessionViewTests();
     return 0;
   }
+  runTest("chineseSpacingPreferencesAndInput", chineseSpacingPreferencesAndInput);
+  runTest("chineseSpacingProtectsMarkdown", chineseSpacingProtectsMarkdown);
+  runTest("chineseSpacingCommand", chineseSpacingCommand);
+  if (QCoreApplication::arguments().contains(QStringLiteral("--chinese-spacing")))
+    return 0;
   runTest("unansweredDialogFailsTheRunInsteadOfHanging", unansweredDialogFailsTheRunInsteadOfHanging);
   runTest("externalFilesOpenInTabsByPreference", externalFilesOpenInTabsByPreference);
   runTest("closedInitialWindowDoesNotCaptureFileOpens", closedInitialWindowDoesNotCaptureFileOpens);

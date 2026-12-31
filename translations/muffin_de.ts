@@ -2119,6 +2119,11 @@ Soll Muffin jetzt Ihr Standardeditor werden?</translation>
         <translation>Globale Bildeinstellungen...</translation>
     </message>
     <message>
+        <location filename="../src/app/CommandDeclarations.cpp" line="1413"/>
+        <source>Normalize Chinese Text Spacing</source>
+        <translation>Abstände in chinesischen Texten vereinheitlichen</translation>
+    </message>
+    <message>
         <location filename="../src/app/CommandDeclarations.cpp" line="1415"/>
         <source>Clear Style</source>
         <translation>Stil entfernen</translation>
@@ -5195,6 +5200,16 @@ Dateien, die danach bearbeitet wurden oder ungespeicherte Änderungen enthalten,
         <translation>Dateien, die über den Dateimanager oder die Befehlszeile geöffnet werden, verwenden das vorhandene Muffin-Fenster. Deaktivieren Sie diese Option, um sie in einem neuen Fenster zu öffnen.</translation>
     </message>
     <message>
+        <location filename="../src/app/PrefsFilesPage.cpp" line="463"/>
+        <source>Remember the reading position for each file</source>
+        <translation>Leseposition für jede Datei merken</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsFilesPage.cpp" line="465"/>
+        <source>Applies even when starting fresh. Turning this off clears saved reading positions.</source>
+        <translation>Gilt auch bei „Immer neu starten“. Beim Deaktivieren werden alle gespeicherten Lesepositionen gelöscht.</translation>
+    </message>
+    <message>
         <location filename="../src/app/PrefsFilesPage.cpp" line="471"/>
         <source>Always start fresh</source>
         <translation>Immer neu starten</translation>
@@ -5746,6 +5761,21 @@ Dateien, die danach bearbeitet wurden oder ungespeicherte Änderungen enthalten,
         <location filename="../src/app/PrefsMarkdownPage.cpp" line="309"/>
         <source>Remap Unicode Punctuation on Parse</source>
         <translation>Unicode-Zeichensetzung beim Parsen neu zuordnen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="311"/>
+        <source>Chinese Text Spacing</source>
+        <translation>Abstände in chinesischen Texten</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="312"/>
+        <source>Automatically insert spaces between Chinese and English</source>
+        <translation>Automatisch Leerzeichen zwischen Chinesisch und Englisch einfügen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="313"/>
+        <source>Automatically insert spaces between Chinese and numbers</source>
+        <translation>Automatisch Leerzeichen zwischen chinesischen Zeichen und Zahlen einfügen</translation>
     </message>
     <message>
         <source>Allow and convert Unicode punctuation when parsing Markdown</source>

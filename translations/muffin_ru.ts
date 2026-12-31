@@ -2119,6 +2119,11 @@ Make it your default editor now?</source>
         <translation>Глобальные настройки изображений...</translation>
     </message>
     <message>
+        <location filename="../src/app/CommandDeclarations.cpp" line="1413"/>
+        <source>Normalize Chinese Text Spacing</source>
+        <translation>Нормализовать пробелы в китайском тексте</translation>
+    </message>
+    <message>
         <location filename="../src/app/CommandDeclarations.cpp" line="1415"/>
         <source>Clear Style</source>
         <translation>Очистить стиль</translation>
@@ -5197,6 +5202,16 @@ Files edited afterward or containing unsaved changes will be skipped.</source>
         <translation>Файлы, открываемые из файлового менеджера или командной строки, используют существующее окно Muffin. Отключите этот параметр, чтобы открывать их в новом окне.</translation>
     </message>
     <message>
+        <location filename="../src/app/PrefsFilesPage.cpp" line="463"/>
+        <source>Remember the reading position for each file</source>
+        <translation>Запоминать позицию чтения для каждого файла</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsFilesPage.cpp" line="465"/>
+        <source>Applies even when starting fresh. Turning this off clears saved reading positions.</source>
+        <translation>Работает и в режиме «Всегда начинать с чистого листа». При отключении этой настройки сохранённые позиции чтения удаляются.</translation>
+    </message>
+    <message>
         <location filename="../src/app/PrefsFilesPage.cpp" line="471"/>
         <source>Always start fresh</source>
         <translation>Всегда начинать с чистого листа</translation>
@@ -5748,6 +5763,21 @@ Files edited afterward or containing unsaved changes will be skipped.</source>
         <location filename="../src/app/PrefsMarkdownPage.cpp" line="309"/>
         <source>Remap Unicode Punctuation on Parse</source>
         <translation>Переназначать юникод-пунктуацию при разборе</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="311"/>
+        <source>Chinese Text Spacing</source>
+        <translation>Пробелы в китайском тексте</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="312"/>
+        <source>Automatically insert spaces between Chinese and English</source>
+        <translation>Автоматически вставлять пробелы между китайскими иероглифами и английскими буквами</translation>
+    </message>
+    <message>
+        <location filename="../src/app/PrefsMarkdownPage.cpp" line="313"/>
+        <source>Automatically insert spaces between Chinese and numbers</source>
+        <translation>Автоматически вставлять пробелы между китайскими иероглифами и цифрами</translation>
     </message>
     <message>
         <source>Allow and convert Unicode punctuation when parsing Markdown</source>
